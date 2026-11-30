@@ -42,9 +42,9 @@ The provider refuses to run when the credentials belong to another account (`all
 
 ## Bootstrap the stage state backend (maintainer, once)
 
-The maintainer runs this. Agents never run `apply`. Use a temporary IAM Identity Center session for `certlab-stage` with `CertlabAdministrator`, as the `certlab-owner` user. Do not use the root user or access keys.
+This was a one-time exceptional procedure and already ran. The maintainer runs it, and agents never run `apply`. Use a temporary IAM Identity Center session for `certlab-stage` with `CertlabAdministrator`, as the `admin` user. Do not use the root user or access keys. No permanent local administrative profile exists: the normal flow is Terraform in CI through GitHub OIDC, and anything created by hand is imported into Terraform before it counts as managed.
 
-1. Configure an AWS CLI profile for `certlab-stage` and the `CertlabAdministrator` role with `aws configure sso`, then `aws sso login --profile <profile>` and `export AWS_PROFILE=<profile>`. The profile name stays private.
+1. Configure a temporary AWS CLI profile for `certlab-stage` and the `CertlabAdministrator` role with `aws configure sso`, then `aws sso login --profile <profile>` and `export AWS_PROFILE=<profile>`. The profile name stays private. When the procedure ends, delete this profile, run `aws sso logout`, and keep only `certlab-stage-read`.
 2. `cd infra/bootstrap/stage`, create `stage.local.tfvars` and `backend.local.hcl` from the examples.
 3. `terraform init`, then `terraform plan -var-file=stage.local.tfvars -out=tfplan`. The plan must contain exactly these 6 resources and nothing else: the bucket, its public access block, ownership controls, versioning, encryption configuration and bucket policy.
 4. `terraform apply tfplan`.
@@ -69,7 +69,7 @@ The maintainer runs this. Agents never run `apply`. Use a temporary IAM Identity
    There is nothing to create. The apply writes an empty state and takes and releases the lock, which proves the backend works.
 8. Share only a sanitized result in the pull request or issue: which steps ran, the date and that the plan had no unexpected change. Never share the bucket name, account ID, state or plan files.
 
-An agent can then verify the bucket read-only with the `certlab-owner` `CertlabReadOnly` session on `certlab-stage`: versioning, encryption, public access block, ownership controls, the TLS-only policy and the tags.
+An agent can then verify the bucket read-only with the `certlab-stage-read` profile: versioning, encryption, public access block, ownership controls, the TLS-only policy and the tags.
 
 ## Recovery
 
