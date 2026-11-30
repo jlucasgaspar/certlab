@@ -60,7 +60,7 @@ After each step, record only "done" and the date in the pull request or issue, n
 2. Label them: pooled for runtime, direct for migrations and operations that need a continuous session.
 3. Do not paste either string into chat, an issue, a pull request, a log or a screenshot.
 
-The password manager is the durable copy. For local work the maintainer may also keep the two values in a `.env` file at the repository root. It is git-ignored (only `.env.example`, with empty values, is versioned), never committed, and not read by agents. Do not copy it to GitHub secrets or share it.
+The password manager is the durable copy. For local work the maintainer may also keep the two values in a `.env` file at the repository root. It is git-ignored (only `.env.example`, with empty values, is versioned), never committed, and not read by agents. Enforce that with a local deny rule for the agent client (for example `Read(./.env)` in the ignored `.claude/settings.local.json`), since an instruction alone does not stop a process with workspace read access. Do not copy it to GitHub secrets or share it.
 
 These initial credentials belong to the owner role. They are replaced by least-privilege roles in phase 1.4.
 
