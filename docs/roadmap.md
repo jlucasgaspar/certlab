@@ -1,6 +1,6 @@
 # Certlab — MVP Roadmap
 
-> Status: draft · Last updated: 2026-11-27
+> Status: draft · Last updated: 2026-11-30
 > Architecture: [design.md](design.md) · Decisions: [adr/](adr/README.md)
 
 Five phases. Everything lands in **stage** first, built the cheapest way that is still done properly. Production comes only after the product is real and used daily (by Zé, studying CLF-C02 on his phone).
@@ -44,6 +44,7 @@ Goal: a repository where AI agents can safely open PRs, and a login that works o
 - [ ] Better Auth: email + password, Google, GitHub; sessions; password reset; account deletion.
 - [ ] Drizzle schema + SQL migrations; query-driven indexes only (each non-constraint index must serve a documented access pattern); migration step in CI/CD.
 - [ ] Rate limiting on auth endpoints.
+- [ ] Read-only database access for agents: a dedicated `certlab_readonly` role in stage and a local, git-ignored PostgreSQL MCP configuration, so agents can inspect tables, columns and indexes. Stage only, never production; the Neon MCP and `NEON_API_KEY` stay out of use. Schema diagrams are generated from the Drizzle schema, not from the database.
 
 **1.5 Data protection and privacy baseline**
 - [ ] Inventory the personal data collected by auth, profiles, learning events, logs and support; classify sensitivity, purpose, access and the proposed LGPD legal basis without collecting data that has no defined purpose.
