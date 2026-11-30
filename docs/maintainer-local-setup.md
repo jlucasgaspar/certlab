@@ -62,7 +62,7 @@ aws s3 ls --profile certlab-stage-read            # a read-only listing works
 
 If login fails, run `aws sso logout`, remove stale files from `~/.aws/sso/cache`, check that `AWS_ACCESS_KEY_ID` and `AWS_SESSION_TOKEN` are not set in the shell, and log in again. A `403` or `AccessDenied` on a change is expected: the profile is read-only.
 
-Agents (Claude Code, Lumina and others) use only this instruction: `export AWS_PROFILE=certlab-stage-read` and read-only calls such as `describe-*`, `list-*` and `get-*`. Agents never mutate AWS, whatever credentials are available.
+Agents (Claude Code, Lumina and others) set `export AWS_PROFILE=certlab-stage-read` and also pass `--profile certlab-stage-read` to every AWS CLI call, because `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the shell override `AWS_PROFILE`. They use only read-only calls such as `describe-*`, `list-*` and `get-*`. Agents never mutate AWS, whatever credentials are available.
 
 Private to the machine and never versioned: `~/.aws/config`, `~/.aws/credentials`, `~/.aws/sso/cache`, account IDs, the Identity Center start URL, e-mails and real ARNs. `~/.aws/credentials` must hold no Certlab credentials.
 

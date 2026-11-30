@@ -73,6 +73,8 @@ An agent can then verify the bucket read-only with the `certlab-stage-read` prof
 
 ## Recovery
 
+The recovery steps below write to the state bucket, so `certlab-stage-read` cannot run them. The maintainer runs them with a temporary session as `admin` and `CertlabAdministrator` on `certlab-stage`: create a temporary profile with `aws configure sso` (the name stays private), sign in, and run the steps. When they end, delete that profile and run `aws sso logout`, so only `certlab-stage-read` remains. Agents never run these steps. The bootstrap procedure above is not the recovery path: do not re-run it to recover state.
+
 - **Lost bootstrap state before the migration (step 5).** Nothing else depends on it yet. Import the six resources into a fresh `bootstrap/stage` with `terraform import`, using the bucket name for all of them, then continue from step 5. If the bucket does not exist, apply again.
 - **Lost or damaged remote state.** The bucket is versioned. List the versions of the state object with `aws s3api list-object-versions`, restore the last good one by copying it over the current key, then run `terraform plan` and check it shows no unexpected change.
 - **Stuck lock.** A crashed run can leave `<key>.tflock` in the bucket. Make sure nobody is running Terraform, then `terraform force-unlock <lock-id>` with the ID from the error message.
