@@ -10,6 +10,11 @@
 CLAUDE.local.md
 
 
+# Local environment files: real values stay local, only .env.example is versioned
+.env
+.env.*
+!.env.example
+
 # Dependencies and build output
 node_modules/
 dist/
