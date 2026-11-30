@@ -42,6 +42,30 @@ The first command should list the local files. The second command should print n
 
 On a new machine, recreate the ignored configuration locally and complete each client's OAuth flow. Do not copy credential stores into the repository.
 
+## AWS CLI profile
+
+The only AWS CLI profile for Certlab is `certlab-stage-read`. It signs in through IAM Identity Center as the maintainer's tech lead user with the `CertlabReadOnly` permission set on `certlab-stage`. Future accounts follow the same convention: `certlab-<account>-read`.
+
+No permanent local profile exists for Tech Lead, Administrator, the management account or root. The only exception is a temporary `CertlabAdministrator` profile for the state backend bootstrap or state recovery in `infra/README.md`: create it with `aws configure sso`, and when the procedure ends run `aws sso logout` first, then delete the profile and unset `AWS_PROFILE`. Never let an agent use it. See the exception in `docs/stage-bootstrap.md`. Workload changes run as Terraform in CI through GitHub OIDC. Billing, Organizations and Identity Center tasks run manually in the console with the appropriate identity. Root is used in the console only for tasks that AWS requires root to do. Never create access keys or IAM users for Certlab.
+
+The portal also lists `CertlabTechLead` for the same account. It is for console use only: never configure a profile for it, and choose the read-only role in `aws configure sso`.
+
+The profile uses one `sso-session` named `certlab`, in `us-east-1`, defined in the private `~/.aws/config`. Create it with `aws configure sso` and choose the read-only role. Use `aws sso login --profile certlab-stage-read` to sign in, `aws sso logout` to sign out, and the same login command to renew an expired session.
+
+Check the setup:
+
+```sh
+aws configure list-profiles | grep certlab        # prints only certlab-stage-read
+aws sts get-caller-identity --profile certlab-stage-read --query Arn --output text   # role name contains CertlabReadOnly
+aws s3 ls --profile certlab-stage-read            # a read-only listing works
+```
+
+If login fails, run `aws sso logout`, remove stale files from `~/.aws/sso/cache`, check that `AWS_ACCESS_KEY_ID` and `AWS_SESSION_TOKEN` are not set in the shell, and log in again. A `403` or `AccessDenied` on a change is expected: the profile is read-only.
+
+Agents (Claude Code, Lumina and others) set `export AWS_PROFILE=certlab-stage-read` and also pass `--profile certlab-stage-read` to every AWS CLI call, because `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the shell override `AWS_PROFILE`. They use only read-only calls such as `describe-*`, `list-*` and `get-*`. Agents never mutate AWS, whatever credentials are available.
+
+Private to the machine and never versioned: `~/.aws/config`, `~/.aws/credentials`, `~/.aws/sso/cache`, account IDs, the Identity Center start URL, e-mails and real ARNs. `~/.aws/credentials` must hold no Certlab credentials.
+
 ## Discord MCP
 
 The Discord MCP used by maintainers is a community integration, not an official Discord product. Pin its version, restrict it to an explicit guild allow-list, expose only the required toolsets, and start in read-only mode. Grant the Discord bot access only to the channels it needs.
