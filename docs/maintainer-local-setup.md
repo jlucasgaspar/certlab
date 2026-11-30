@@ -46,7 +46,7 @@ On a new machine, recreate the ignored configuration locally and complete each c
 
 The only AWS CLI profile for Certlab is `certlab-stage-read`. It signs in through IAM Identity Center as the maintainer's tech lead user with the `CertlabReadOnly` permission set on `certlab-stage`. Future accounts follow the same convention: `certlab-<account>-read`.
 
-No local profile exists for Tech Lead, Administrator, the management account or root. Workload changes run as Terraform in CI through GitHub OIDC. Billing, Organizations and Identity Center tasks run manually in the console with the appropriate identity. Root is used in the console only for tasks that AWS requires root to do. Never create access keys or IAM users for Certlab.
+No permanent local profile exists for Tech Lead, Administrator, the management account or root. The only exception is a temporary `CertlabAdministrator` profile for the state backend bootstrap or state recovery in `infra/README.md`: create it with `aws configure sso`, delete it when the procedure ends, run `aws sso logout`, and never let an agent use it. See the exception in `docs/stage-bootstrap.md`. Workload changes run as Terraform in CI through GitHub OIDC. Billing, Organizations and Identity Center tasks run manually in the console with the appropriate identity. Root is used in the console only for tasks that AWS requires root to do. Never create access keys or IAM users for Certlab.
 
 The portal also lists `CertlabTechLead` for the same account. It is for console use only: never configure a profile for it, and choose the read-only role in `aws configure sso`.
 
