@@ -60,7 +60,12 @@ After each step, record only "done" and the date in the pull request or issue, n
 2. Label them: pooled for runtime, direct for migrations and operations that need a continuous session.
 3. Do not paste either string into chat, an issue, a pull request, a log or a screenshot.
 
-The password manager is the durable copy. For local work the maintainer may also keep the two values in a `.env` file at the repository root. It is git-ignored (only `.env.example`, with empty values, is versioned), never committed, and not read by agents. Enforce that with a local deny rule for the agent client (for example `Read(./.env)` in the ignored `.claude/settings.local.json`), since an instruction alone does not stop a process with workspace read access. Do not copy it to GitHub secrets or share it.
+The password manager is the durable copy. A local `.env` file at the repository root is an optional convenience, and a weaker one: it is plaintext on disk and holds the stage owner credentials, which can do anything in the database.
+
+- Keep in it only the connection the current task needs. Prefer the pooled one; add the direct one only while running migrations, and remove it afterwards. Leave it empty until a local consumer exists (phase 1.4).
+- It is git-ignored (only `.env.example`, with empty values, is versioned) and must never be committed, copied to GitHub secrets or shared.
+- A local deny rule for the agent client (for example `Read(./.env)` in the ignored `.claude/settings.local.json`) is one mitigation layer, not isolation. It does not cover every file-access path, and other processes with workspace access can still read the file. Do not rely on it as the protection.
+- Phase 1.4 replaces these credentials with least-privilege roles, and the URLs move to SSM `SecureString`. Rotate the owner password then, or sooner if the file may have been exposed.
 
 These initial credentials belong to the owner role. They are replaced by least-privilege roles in phase 1.4.
 
