@@ -86,6 +86,7 @@ Terraform sets these through the provider's default tags.
 
 ## Neon and secrets
 
+- The ordered procedure, verification and phase 1.4 handoff are in [neon-stage-runbook.md](neon-stage-runbook.md).
 - The Neon project is created manually in the console. The official `neondatabase/neon` Terraform provider is outside phase 1.2 because it is still beta and needs an extra API key.
 - The initial Neon credentials stay in the maintainer's private storage, never in the repository or in GitHub.
 - In phase 1.4, create separate runtime and migration roles and store their connection URLs in SSM Parameter Store as `SecureString`. They do not go in GitHub secrets.

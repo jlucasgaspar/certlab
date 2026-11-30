@@ -65,6 +65,14 @@ Record the name, purpose, scope, consumer, owner and rotation procedure. Never r
 
 There are no Actions variables.
 
+## External services inventory
+
+Record the purpose, owner, plan and consumers of services outside GitHub. Never record a value, an identifier or a connection string. Credentials of these services live in the maintainer's private store, not in GitHub.
+
+| Service                     | Purpose                              | Plan | Owner           | Consumers                                                                 | Details                                          |
+| --------------------------- | ------------------------------------ | ---- | --------------- | ------------------------------------------------------------------------- | ------------------------------------------------ |
+| Neon (one stage project)    | PostgreSQL for the stage environment | Free | `@jlucasgaspar` | Stage Lambda (runtime, from phase 1.4) and the migration workflow (from phase 1.4) | [neon-stage-runbook.md](neon-stage-runbook.md) |
+
 ### Rotating or revoking `DISCORD_WEBHOOK_URL`
 
 If the URL may have leaked (pasted in chat, an issue, a log or anywhere public), revoke it first. Deleting the webhook is what invalidates the old URL.
