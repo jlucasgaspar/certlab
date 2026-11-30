@@ -51,14 +51,14 @@ Notifications go to private recipients (the project e-mail and the maintainer). 
 |---|---|---|
 | AWS primary region (stage) | `us-east-1` | Lowest cost, broadest and earliest service availability for the phase 1 services (Lambda, HTTP API, S3, CloudFront, SSM). CloudFront certificates (ACM) must live in `us-east-1` regardless. |
 | Neon cloud and region | AWS `aws-us-east-1` | Same region as the stage Lambda, so runtime queries stay inside one region and the network distance is minimal. Available on the free plan. |
-| PostgreSQL major (stage) | 17 | Stable and available on Neon and RDS, which keeps stage and the phase 3 production database on the same major. |
+| PostgreSQL major (stage) | 18 | Current Neon default and the newest major. Decided by the maintainer on 2026-11-30, replacing the earlier choice of 17 before any schema existed. Confirm that RDS offers 18 before phase 3, so stage and production stay on the same major. |
 
 The latency from a phone in Brazil to `us-east-1` is higher than to `sa-east-1`. This is accepted for stage because the environment is used by one person and cost matters more. Revisit the region for production in phase 3 with its own decision.
 
 ### PostgreSQL compatibility
 
 - Stay on plain PostgreSQL features. Do not depend on Neon-only behavior in schema, queries or migrations.
-- Run migration tests in CI against vanilla PostgreSQL 17, the same major as stage. Upgrade stage, CI and production together when the major changes.
+- Run migration tests in CI against vanilla PostgreSQL 18, the same major as stage. Upgrade stage, CI and production together when the major changes.
 - Runtime connections use the Neon pooled endpoint. Migrations and operations that need a continuous session use the direct endpoint.
 
 ## Naming and tags

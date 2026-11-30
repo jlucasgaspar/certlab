@@ -19,7 +19,7 @@ These values come from [stage-bootstrap.md](stage-bootstrap.md#region-and-databa
 | Plan                | Free                                                                     |
 | Projects            | Exactly one, dedicated to the Certlab stage environment                  |
 | Cloud and region    | AWS `aws-us-east-1`                                                      |
-| PostgreSQL major    | 17                                                                       |
+| PostgreSQL major    | 18                                                                       |
 | Enabled services    | PostgreSQL only                                                          |
 | Compute             | Smallest size the plan allows, with scale to zero (idle suspension) on   |
 | Extra branches      | None. Only the default branch exists                                     |
@@ -30,7 +30,7 @@ These values come from [stage-bootstrap.md](stage-bootstrap.md#region-and-databa
 
 - LAB-20 is done and [stage-bootstrap.md](stage-bootstrap.md) is merged.
 - A password manager entry exists for the Neon account and for the connection strings. Neon sits outside AWS, so the account does not depend on the AWS Organization.
-- A client that speaks PostgreSQL over TLS is available, for example `psql` 17 or later.
+- A client that speaks PostgreSQL over TLS is available, for example `psql` 18 or later.
 
 ## Steps
 
@@ -39,7 +39,7 @@ After each step, record only "done" and the date in the pull request or issue, n
 ### 1. Create the project
 
 1. Create a Neon project dedicated to the Certlab stage environment, on the Free plan.
-2. Choose the AWS cloud and the `aws-us-east-1` region, and PostgreSQL 17. Do not accept another default.
+2. Choose the AWS cloud and the `aws-us-east-1` region, and PostgreSQL 18. Do not accept another default.
 3. Keep the default branch, the default database and the owner role the console creates. Note their names in the password manager.
 
 ### 2. Disable what is out of scope
@@ -82,7 +82,7 @@ Then run `\conninfo` in the same `psql` session. It reports the TLS protocol and
 
 Expected results, for each of the pooled and the direct connection:
 
-- `version()` reports PostgreSQL 17.
+- `version()` reports PostgreSQL 18.
 - `\conninfo` reports an SSL protocol and cipher for the client connection.
 - The database and role are the ones noted in step 1.
 
@@ -96,11 +96,11 @@ Put only this in the pull request or issue, with no host, ID, user or password:
 | ---------------------------------------------- | ------ |
 | Plan is Free, one project                      |        |
 | Region and cloud are `aws-us-east-1`           |        |
-| PostgreSQL major is 17                         |        |
+| PostgreSQL major is 18                         |        |
 | Only PostgreSQL is enabled                     |        |
 | Compute is minimal with scale to zero          |        |
-| Pooled connection: TLS on, PostgreSQL 17       |        |
-| Direct connection: TLS on, PostgreSQL 17       |        |
+| Pooled connection: TLS on, PostgreSQL 18       |        |
+| Direct connection: TLS on, PostgreSQL 18       |        |
 | Credentials stored in the private store        |        |
 
 Do not take screenshots of connection dialogs. If a screenshot is useful, crop out every identifier.
