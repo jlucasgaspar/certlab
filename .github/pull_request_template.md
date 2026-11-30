@@ -2,7 +2,14 @@
 
 <!-- What changes and why, in a few bullets. -->
 
-Linear: <!-- Issue identifier, for example LAB-123. Required. -->
+<!--
+Linear link. Required. Keep exactly one line and replace the placeholder with the issue key.
+Final PR (merging delivers every acceptance criterion and external step): `Fixes <KEY>`.
+Partial PR (more work, manual steps or other PRs remain): `Contributes to <KEY>`.
+Never use `Refs:` in the PR body. See docs/linear-pr-linking.md.
+-->
+
+Fixes LAB-NUMBER
 
 ## Testing
 

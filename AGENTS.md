@@ -56,6 +56,7 @@ See `README.md` for setup and commands, `docs/vision.md` for the product vision,
 - Branch names follow `lab-<number>-<short-description>`: lowercase, hyphen-separated, no user prefix. Example: `lab-8-monorepo-pnpm-turborepo`. Do not use the branch name Linear suggests.
 - Commits follow Conventional Commits, in English. Example: `feat(api): add health endpoint`. Reference the Linear issue in the commit body when useful (`Refs: LAB-8`).
 - Every pull request links its Linear issue and carries the issue key in the title. Example: `build: scaffold pnpm and Turborepo monorepo (LAB-8)`.
+- The PR body states the Linear relation explicitly, separate from commit references: `Fixes LAB-123` in the final PR that delivers every acceptance criterion and external step, and `Contributes to LAB-123` in a partial PR. Never use `Refs:` in a PR body. `Refs:` stays a commit-body reference and does not decide whether the issue closes. See `docs/linear-pr-linking.md`.
 - Merge with a merge commit, which keeps the branch history. Every commit on the branch must be a valid Conventional Commit, because none is rewritten on merge; keep the branch history clean (no `wip` commits).
 
 ## Code conventions
