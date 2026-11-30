@@ -105,6 +105,26 @@ Put only this in the pull request or issue, with no host, ID, user or password:
 
 Do not take screenshots of connection dialogs. If a screenshot is useful, crop out every identifier.
 
+## Recorded evidence
+
+Verified by the maintainer on 2026-11-30. No host, ID, user or password is recorded.
+
+| Check                                    | Result                                                                  |
+| ---------------------------------------- | ----------------------------------------------------------------------- |
+| Plan and projects                        | Free plan, one project dedicated to stage                               |
+| Cloud and region                         | AWS `aws-us-east-1`                                                     |
+| PostgreSQL major                         | 18 (server 18.7), see [the decision](stage-bootstrap.md#region-and-database-parameters) |
+| Default branch                           | One branch, the default, named `production` as created; no extra branches |
+| Database and owner role                  | Default database and owner role; the owner is not a superuser           |
+| Enabled services                         | PostgreSQL only; Data API off, Better Auth, Object storage, Functions and AI Gateway not provisioned |
+| Compute                                  | 0.25 to 2 CU, the Free plan range; scale to zero after 5 minutes idle   |
+| Pooled connection                        | Server 18.7; client TLS 1.3, `TLS_AES_256_GCM_SHA384`                   |
+| Direct connection                        | Server 18.7; client TLS 1.3, `TLS_AES_256_GCM_SHA384`                   |
+| Credentials                              | Direct and pooled strings in the maintainer's private store             |
+| Mutations by agents                      | None                                                                    |
+
+The default branch is named `production` because the Neon console proposed it. It is the stage database. Do not read the name as the production environment, which is a separate Phase 3 resource.
+
 ## Handoff to phase 1.4
 
 Phase 1.4 defines schema, roles and consumers. Until then this project only has the owner role and no schema.
