@@ -69,13 +69,14 @@ The maintainer runs the checks from their own machine, once with each connection
 ```sql
 SELECT current_database(), current_user, version();
 SHOW server_version_num;
-SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid();
 ```
+
+Then run `\conninfo` in the same `psql` session. It reports the TLS protocol and cipher of the client connection. Do not use `pg_stat_ssl` for this check: Neon terminates client TLS at its proxy, so that view describes only the proxy-to-backend hop.
 
 Expected results, for each of the pooled and the direct connection:
 
 - `version()` reports PostgreSQL 17.
-- `pg_stat_ssl.ssl` is `true`.
+- `\conninfo` reports an SSL protocol and cipher for the client connection.
 - The database and role are the ones noted in step 1.
 
 Then review in the Neon console: plan, region, PostgreSQL major, enabled services, compute size and scale to zero.
