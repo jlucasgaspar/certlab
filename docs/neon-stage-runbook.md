@@ -64,7 +64,7 @@ The password manager is the durable copy. A local `.env` file at the repository 
 
 - Keep in it only the connection the current task needs. Prefer the pooled one; add the direct one only while running migrations, and remove it afterwards. Leave it empty until a local consumer exists (phase 1.4).
 - It is git-ignored (only `.env.example`, with empty values, is versioned) and must never be committed, copied to GitHub secrets or shared.
-- A local deny rule for the agent client (for example `Read(./.env)` in the ignored `.claude/settings.local.json`) is one mitigation layer, not isolation. It does not cover every file-access path, and other processes with workspace access can still read the file. Do not rely on it as the protection.
+- A local deny rule for the agent client (for example `Read(./.env)` in the ignored `.claude/settings.local.json`) is one mitigation layer, not isolation. It covers the built-in file tools and recognized shell file commands such as `cat` or `head`. It does not block indirect reads, such as `grep -r` run from the directory that holds the file or a script that opens the file itself, and other processes with workspace access can still read it. Enforcing the restriction for shell commands needs the agent client's OS-level sandbox with filesystem read restrictions (see the client's sandbox settings). Do not rely on the deny rule alone.
 - Phase 1.4 replaces these credentials with least-privilege roles, and the URLs move to SSM `SecureString`. Rotate the owner password then, or sooner if the file may have been exposed.
 
 These initial credentials belong to the owner role. They are replaced by least-privilege roles in phase 1.4.
