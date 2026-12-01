@@ -12,7 +12,7 @@ The repository is public. This page uses placeholders such as `<account-id>` and
 | IAM role `stage-certlab-ci-deploy` | `certlab-stage`, same module | The only identity CI uses. One-hour maximum session. |
 | Inline policy `stage-certlab-ci-deploy` | On that role | The permission boundary described below. |
 | GitHub Environment `stage` | Repository settings | Holds the role ARN, account ID, state bucket name and region. Deploys only from `main`. |
-| `.github/workflows/aws-oidc-smoke.yml` | Repository | Manual smoke test: assumes the role and checks the caller identity. |
+| `.github/workflows/aws-oidc-smoke.yml` | Repository | Manual smoke test: assumes the role with a session policy that allows only `sts:GetCallerIdentity`, and checks the caller identity. |
 | `.github/workflows/stage-terraform.yml` | Repository | Manual `plan` of `infra/envs/stage`, and `apply` of that same plan when asked. |
 
 ## Trust
@@ -203,6 +203,24 @@ An agent then verifies read-only with `certlab-stage-read`: the provider and its
 ## Negative check
 
 A safe negative test would need a token for another context, which only another workflow can request. Instead, the check is deterministic: read the trust policy (`aws iam get-role --role-name stage-certlab-ci-deploy --query Role.AssumeRolePolicyDocument`) and confirm it has exactly one statement, the action `sts:AssumeRoleWithWebIdentity`, the provider as the only principal, and `StringEquals` on `aud` and `sub` with the values above. With `StringEquals`, any subject in the table above other than the environment one is denied. Confirm also that the `stage` environment allows only `main`.
+
+## Rollback and removal
+
+The provider and the role carry `prevent_destroy`, so a plan that would destroy them fails instead. This covers a revert of the module, a rename that forces replacement and a deletion by mistake. The CI role cannot delete them anyway, because it has no IAM write action.
+
+To stop managing them without deleting them, replace the module call in `infra/envs/stage/main.tf` with a `removed` block, and delete `imports.tf`:
+
+```hcl
+removed {
+  from = module.github_oidc
+
+  lifecycle {
+    destroy = false
+  }
+}
+```
+
+The next `Stage Terraform` apply then drops them from the state and leaves them in AWS. Deleting them for real is a separate decision: the administrator removes them in the console, and every workflow loses AWS access.
 
 ## Phase 1.3 deploy contract
 
