@@ -13,3 +13,14 @@ variable "allowed_account_id" {
     error_message = "The account ID must be 12 digits."
   }
 }
+
+variable "state_bucket_name" {
+  description = "Name of the state bucket created by infra/bootstrap/stage. The CI role may use only the stage state key in it. Supplied privately."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = can(regex("^stage-certlab-tfstate-[a-z0-9]{8,24}$", var.state_bucket_name))
+    error_message = "The bucket name must be stage-certlab-tfstate- followed by the private suffix."
+  }
+}

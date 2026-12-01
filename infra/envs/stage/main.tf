@@ -1,3 +1,10 @@
-# The stage environment has no workload yet. Later issues add modules here
-# (GitHub OIDC role, API, web). This root exists so its state backend can be
-# initialized and verified before any workload depends on it.
+# The stage environment. Later issues add workload modules here (API, web).
+
+module "github_oidc" {
+  source = "../../modules/github-oidc"
+
+  role_name         = "stage-certlab-ci-deploy"
+  github_subject    = "repo:jlucasgaspar/certlab:environment:stage"
+  state_bucket_name = var.state_bucket_name
+  state_key         = "envs/stage/terraform.tfstate"
+}

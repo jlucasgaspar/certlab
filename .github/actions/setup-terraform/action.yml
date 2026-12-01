@@ -1,0 +1,18 @@
+name: Setup Terraform
+description: Install the pinned Terraform version from a checksum-verified release archive.
+
+runs:
+  using: composite
+  steps:
+    - name: Install Terraform
+      shell: bash
+      env:
+        # Must match infra/.terraform-version, which scripts/validate-terraform.sh checks.
+        TERRAFORM_VERSION: 1.17.2
+        TERRAFORM_SHA256: e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b
+      run: |
+        curl -sSfL -o "${RUNNER_TEMP}/terraform.zip" \
+          "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+        echo "${TERRAFORM_SHA256}  ${RUNNER_TEMP}/terraform.zip" | sha256sum --check
+        unzip -q -d "${RUNNER_TEMP}" "${RUNNER_TEMP}/terraform.zip" terraform
+        sudo mv "${RUNNER_TEMP}/terraform" /usr/local/bin/terraform
