@@ -10,7 +10,8 @@ The repository is public. It contains no account IDs, bucket names, state or cre
 |---|---|
 | `modules/state-backend/` | Private, versioned, encrypted S3 bucket for Terraform state, with native lock files. |
 | `bootstrap/stage/` | Creates the stage state bucket. First applied with local state, then migrated into the bucket. |
-| `envs/stage/` | The stage environment. It stores state in the bucket from `bootstrap/stage`. It has no workload yet. |
+| `modules/github-oidc/` | GitHub Actions OIDC provider and the CI role `stage-certlab-ci-deploy`, with a least-privilege inline policy. See [docs/github-oidc-runbook.md](../docs/github-oidc-runbook.md). |
+| `envs/stage/` | The stage environment. It stores state in the bucket from `bootstrap/stage` and holds the GitHub OIDC federation. It has no workload yet. |
 
 `envs/prod/` arrives in phase 3.
 
@@ -34,11 +35,17 @@ These files are ignored by Git. Copy each `*.example` file and replace the place
 
 | File | Where | Content |
 |---|---|---|
-| `stage.local.tfvars` | `bootstrap/stage/` and `envs/stage/` | The `certlab-stage` account ID and, for the bootstrap, the private bucket suffix. |
+| `stage.local.tfvars` | `bootstrap/stage/` and `envs/stage/` | The `certlab-stage` account ID, plus the private bucket suffix (bootstrap) or the full state bucket name (stage). |
 | `backend.local.hcl` | `bootstrap/stage/` and `envs/stage/` | The full bucket name: `stage-certlab-tfstate-` followed by the private suffix. |
 | `backend.tf` | `bootstrap/stage/` | Copy of `backend.tf.example`, used only for the state migration. |
 
 The provider refuses to run when the credentials belong to another account (`allowed_account_ids`). This blocks an apply in the management account by mistake.
+
+CI does not read these files. The `Stage Terraform` workflow receives the same values from secrets of the GitHub Environment `stage` (see [docs/github-oidc-runbook.md](../docs/github-oidc-runbook.md#private-values-in-github)).
+
+## Plan and apply the stage environment
+
+`infra/envs/stage` is planned and applied only by the `Stage Terraform` workflow (`.github/workflows/stage-terraform.yml`), through the OIDC role. It runs manually from `main`, plans with `-out`, and applies that same plan only when the `apply` input is checked. Nobody applies `envs/stage` from a laptop. The procedure, including the first run that imports the console-created OIDC provider and role, is in [docs/github-oidc-runbook.md](../docs/github-oidc-runbook.md#adoption-and-smoke-test-maintainer).
 
 ## Bootstrap the stage state backend (maintainer, once)
 
