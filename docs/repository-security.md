@@ -23,6 +23,8 @@ Settings:
 - Merge commits only, no force pushes and no branch deletion.
 - No bypass actor: not the repository admin role, not either maintainer account, no GitHub App and no workflow.
 
+**Pending until the bypass is removed.** The repository admin role is still a bypass actor in `pull_request` mode. The maintainer removes it after the phase 1.2 wrap-up pull request merges and after confirming, on a controlled pull request, that the approval of `@certlab-adm` counts as a Code Owner approval. Until then the "no bypass actor" line above is the target, not the configured state. Replace this paragraph with the removal date once the ruleset shows no bypass actor.
+
 ### Review model: two maintainer accounts
 
 GitHub does not let an author approve their own pull request. Each pull request is therefore approved by the other Code Owner account: a pull request opened by `@jlucasgaspar` needs the approval of `@certlab-adm`, and the reverse. Routine pull requests are opened by `@jlucasgaspar`, and `@certlab-adm` reviews and approves them in a separate session. Only the maintainer merges.
