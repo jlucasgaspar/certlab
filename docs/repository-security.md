@@ -4,35 +4,42 @@ Certlab is a public repository on a personal GitHub account. Anyone can read it,
 
 ## Access model
 
-- The maintainer (`@jlucasgaspar`) is the only collaborator, with admin access. There are no pending invitations and no deploy keys.
+- The maintainer (`@jlucasgaspar`) has admin access. `@certlab-adm` is a second account controlled by the same maintainer, with the `write` role, the lowest role whose approval counts for the Code Owner rule. It has no admin access and is not a bypass actor. Named exception, reviewed by 2027-03-01: write access is the lowest role whose approval counts, and it lets the account change a workflow on a branch, so it sits inside the trust boundary of the repository secrets. The only repository-level secret is `DISCORD_WEBHOOK_URL`; the stage AWS and Terraform secrets live in the Environment `stage`, which accepts `main` only. Each account uses its own authentication protected by 2FA or a passkey and never shares a session or token with the other. There are no other collaborators, no pending invitations and no deploy keys.
 - Treat anyone with write access as able to use the repository secrets, because they can change a workflow on a branch. Grant write access only by named exception, with a justification and a review date, and record it here.
 - Review the installed GitHub Apps and other integrations under **Settings → Integrations**. Each one must be limited to this repository and to the permissions it needs. Remove the ones that are not used.
 - The maintainer reviewed the installed GitHub Apps and integrations on 2026-11-27 and confirmed they are limited to this repository.
-- Agents authenticate with the maintainer's credentials and never use the maintainer bypass described below.
+- Agents authenticate with the maintainer's credentials. They never merge, never approve pull requests and never use `@certlab-adm`.
 
 ## Review of changes to `main`
 
 The `protect-main` ruleset applies to `main`.
 
-Settings (applied 2026-11-27):
+Settings:
 
-- Pull request required, with at least one approval from a Code Owner. `.github/CODEOWNERS` assigns every path to `@jlucasgaspar`, including the file itself and `.github/`.
+- Pull request required, with at least one approval from a Code Owner. `.github/CODEOWNERS` assigns every path to `@jlucasgaspar` and `@certlab-adm`, including the file itself and `.github/`. An approval from any other account does not satisfy the rule.
 - A new commit after the approval dismisses it, and the latest push must be approved.
 - All review conversations resolved.
 - The nine required checks from [ci.md](ci.md), with the branch up to date.
 - Merge commits only, no force pushes and no branch deletion.
-- One bypass actor: the repository admin role, in `pull_request` mode (see below).
+- No bypass actor: not the repository admin role, not either maintainer account, no GitHub App and no workflow.
 
-### Accepted deviation: maintainer bypass
+**Pending until the bypass is removed.** The repository admin role is still a bypass actor in `pull_request` mode. The maintainer removes it after the phase 1.2 wrap-up pull request merges and after confirming, on a controlled pull request, that the approval of `@certlab-adm` counts as a Code Owner approval. Until then the "no bypass actor" line above is the target, not the configured state. Replace this paragraph with the removal date once the ruleset shows no bypass actor.
 
-GitHub does not let an author approve their own pull request, and the maintainer is both the only Code Owner and the author of every pull request. Requiring approval without an exception would block all merges.
+### Review model: two maintainer accounts
 
-Decision (2026-11-27), the repository **admin role** is a bypass actor of the ruleset in `pull_request` mode, so the maintainer can merge a pull request that has no approval. This weakens the "every change is approved by a human other than the author" control from [ADR-0008](adr/0008-ai-first-guardrails.md) to "the maintainer reviews and merges every pull request". Checks, conversation resolution and the other rules still apply to bypassing merges as far as GitHub allows.
+GitHub does not let an author approve their own pull request. Each pull request is therefore approved by the other Code Owner account: a pull request opened by `@jlucasgaspar` needs the approval of `@certlab-adm`, and the reverse. Routine pull requests are opened by `@jlucasgaspar`, and `@certlab-adm` reviews and approves them in a separate session. Only the maintainer merges.
 
-Rules for using it:
+Both accounts belong to the same maintainer. This separates duties and prevents merging by accident without a review, but it is **not** an independent review by a second person. The control from [ADR-0008](adr/0008-ai-first-guardrails.md) that a human other than the author approves every change is met only in that operational sense. Bring in a second person as a reviewer when the project has one.
 
-- Only the maintainer merges. Agents and automation never merge and never use the bypass.
-- Remove the bypass actor and add the reviewer to `CODEOWNERS` when a second reviewer, or a separate review account with its own access, exists. This is not a priority now.
+History: from 2026-11-27 until the phase 1.2 wrap-up, the repository admin role was a bypass actor in `pull_request` mode, because the sole maintainer was the only Code Owner. That bypass is no longer accepted: the maintainer removes it right after the phase 1.2 wrap-up pull request merges, and the wrap-up is complete only when the ruleset shows no bypass actor.
+
+Rules:
+
+- Agents and automation never merge, never approve and never act as `@certlab-adm`.
+- `@certlab-adm` does not author commits or open routine pull requests.
+- Do not add a bypass actor to unblock a merge. Fix the failing check or get the approval.
+- Keep the 2FA recovery codes or a second passkey of each account in the maintainer's private store. If access to `@certlab-adm` is lost, recover the account through GitHub before merging anything; do not re-add a bypass actor or remove the approval rule to unblock a merge.
+- A change to `.github/CODEOWNERS` takes effect only after it is merged, because GitHub reads the file from the base branch.
 
 ## GitHub Actions
 

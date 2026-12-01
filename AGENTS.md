@@ -67,7 +67,8 @@ See `README.md` for setup and commands, `docs/vision.md` for the product vision,
 
 ## Agent limits
 
-- `main` requires a Code Owner approval that the maintainer can bypass as repository admin (see `docs/repository-security.md`). Agents never merge and never use that bypass.
+- `main` requires a Code Owner approval from `@jlucasgaspar` or `@certlab-adm`, and the ruleset has no bypass actor (see `docs/repository-security.md`). Agents never merge and never approve pull requests.
+- Do not use `@certlab-adm` to author commits or open routine pull requests; that account exists to review the pull requests of `@jlucasgaspar`.
 - Never skip hooks (`--no-verify`), bypass branch protection, or merge with administrator privileges to get a change through. Fix the failing check instead.
 - Never push directly to `main`. All changes go through a pull request that CI accepts.
 - Do not run destructive Git commands (force push, hard reset, branch deletion) unless a maintainer asks for them.

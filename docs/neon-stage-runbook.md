@@ -114,16 +114,17 @@ Verified by the maintainer on 2026-11-30. No host, ID, user or password is recor
 | Plan and projects                        | Free plan, one project dedicated to stage                               |
 | Cloud and region                         | AWS `aws-us-east-1`                                                     |
 | PostgreSQL major                         | 18 (server 18.7), see [the decision](stage-bootstrap.md#region-and-database-parameters) |
-| Default branch                           | One branch, the default, named `production` as created; no extra branches |
+| Default branch                           | One branch, the default, named `stage` (renamed from `production` on 2026-12-01); no extra branches |
 | Database and owner role                  | Default database and owner role; the owner is not a superuser           |
 | Enabled services                         | PostgreSQL only; Data API off, Better Auth, Object storage, Functions and AI Gateway not provisioned |
 | Compute                                  | 0.25 to 2 CU, the Free plan range; scale to zero after 5 minutes idle   |
 | Pooled connection                        | Server 18.7; client TLS 1.3, `TLS_AES_256_GCM_SHA384`                   |
 | Direct connection                        | Server 18.7; client TLS 1.3, `TLS_AES_256_GCM_SHA384`                   |
 | Credentials                              | Direct and pooled strings in the maintainer's private store             |
+| After the branch rename (2026-12-01)     | The default branch is `stage`, the only one. Pooled and direct connections both work: server 18.7, client TLS 1.3, `TLS_AES_256_GCM_SHA384`; same database and owner role as before |
 | Mutations by agents                      | None                                                                    |
 
-The default branch is named `production` because the Neon console proposed it. It is the stage database. Do not read the name as the production environment, which is a separate Phase 3 resource.
+The default branch was created as `production` because the Neon console proposed it, and was renamed to `stage` on 2026-12-01 so the name matches the environment. It is the stage database and the production environment is a separate Phase 3 resource. The rename kept the same branch, so data and size are unchanged.
 
 ## Handoff to phase 1.4
 

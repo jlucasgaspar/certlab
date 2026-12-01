@@ -1,5 +1,7 @@
-# Every path is owned by the maintainer, including this file and the
-# repository automation in .github/.
-*                    @jlucasgaspar
-/.github/            @jlucasgaspar
-/.github/CODEOWNERS  @jlucasgaspar
+# Every path is owned by the two maintainer accounts, including this file and
+# the repository automation in .github/. Either account satisfies the Code
+# Owner approval, and an author cannot approve their own pull request, so each
+# account reviews the pull requests opened by the other.
+*                    @jlucasgaspar @certlab-adm
+/.github/            @jlucasgaspar @certlab-adm
+/.github/CODEOWNERS  @jlucasgaspar @certlab-adm

@@ -201,7 +201,7 @@ Because most code will be written by AI agents, these are requirements from phas
 - later: E2E (Playwright), coverage thresholds, AI code review agents.
 
 **Repository rules:**
-- `main` is protected: PR required, CI required, Code Owner approval (the maintainer can bypass it, see `docs/repository-security.md`), no force pushes, merge commits only.
+- `main` is protected: PR required, CI required, approval by a Code Owner (`@jlucasgaspar` or `@certlab-adm`, the same maintainer's two accounts) with no bypass actor, see `docs/repository-security.md`, no force pushes, merge commits only.
 - Every PR links its Linear ticket; the PR template asks what was tested and what risk it carries.
 - Dependency updates via Renovate; Dependabot only raises security alerts and security updates.
 - `CLAUDE.md` / `AGENTS.md` at the root and in each app tell agents the conventions, commands and boundaries.
