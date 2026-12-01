@@ -29,7 +29,7 @@ The repository is public. This page contains no account IDs, aliases, e-mail add
 - The administrator must be able to open Billing and Budgets in a temporary session. If it cannot, enable billing access for IAM and Identity Center roles in the management account settings.
 - Access to `certlab-prod` is decided in phase 3 with the same model: `Admins` keep `CertlabAdministrator` for emergencies through the console, the tech lead gets `CertlabReadOnly`, and no human gets write access without a recorded decision.
 - The management account root user has MFA and no access keys. It is reserved for recovery and for tasks that only root can do. Its e-mail is the Certlab project e-mail, never a personal one.
-- Terraform runs in CI through GitHub OIDC. The only exception is the one-time creation of the pieces CI cannot create for itself (the OIDC provider and the CI role). The administrator creates them in the console with `CertlabAdministrator`. Terraform then adopts them with `import` blocks in the configuration, applied by CI through the OIDC role itself, so no human session writes the state and the temporary administrator profile is not used. The OIDC federation work (roadmap item 1.2.4) delivers this adoption. Until it has run, the console-created pieces are unmanaged and are not treated as managed.
+- Terraform runs in CI through GitHub OIDC. The only exception is the one-time creation of the pieces CI cannot create for itself (the OIDC provider and the CI role). The administrator creates them in the console with `CertlabAdministrator`. Terraform then adopts them with `import` blocks in the configuration, applied by CI through the OIDC role itself, so no human session writes the state and the temporary administrator profile is not used. The OIDC federation work (roadmap item 1.2.4) delivers this adoption; the procedure is in [github-oidc-runbook.md](github-oidc-runbook.md). Until it has run, the console-created pieces are unmanaged and are not treated as managed.
 - Centralized root access is enabled for member accounts, and persistent root credentials are removed from them.
 
 ## Manual governance
@@ -85,6 +85,7 @@ Terraform sets these through the provider's default tags.
 - The first `terraform apply` that creates the backend uses a temporary IAM Identity Center session with `CertlabAdministrator`. After that, the stage environment uses the remote backend, and CI reaches AWS by OIDC.
 - GitHub Actions uses the GitHub Environment `stage`. The role trust policy is limited to the exact subject `repo:jlucasgaspar/certlab:environment:stage`.
 - Pull request workflows and forks never receive AWS credentials. A stage deploy runs from reviewed code on `main`.
+- The CI role, its permission boundary, the rule for widening it and the phase 1.3 deploy contract are in [github-oidc-runbook.md](github-oidc-runbook.md).
 
 ## Neon and secrets
 

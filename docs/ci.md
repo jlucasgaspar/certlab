@@ -18,7 +18,7 @@ CI is the definitive quality gate (see [ADR-0008](adr/0008-ai-first-guardrails.m
 | `Dependency audit`    | `pnpm audit --audit-level=high`                                           |
 | `Terraform`           | `scripts/validate-terraform.sh` with a pinned, checksum-verified Terraform |
 
-All nine jobs are required status checks of `main`. The `Terraform` job validates the Terraform code without AWS credentials and never runs `plan` or `apply`.
+All nine jobs are required status checks of `main`. The `Terraform` job validates the Terraform code without AWS credentials and never runs `plan` or `apply`. It installs Terraform with the `.github/actions/setup-terraform` composite action, which pins the version and checksum.
 
 The job names are the required status checks of `main`. Renaming a job requires updating the branch protection at the same time.
 
@@ -35,6 +35,13 @@ The `main` branch is protected with these rules. They are applied in the GitHub 
 - Merge commits are the only enabled merge method, so linear history is not required.
 - The classic branch protection rule keeps zero required approvals and enforces administrators. The approval requirement lives only in the ruleset, because the classic rule has no bypass.
 - **Maintainer bypass.** GitHub does not let an author approve their own pull request, and the maintainer is the only Code Owner. The repository admin role is therefore a bypass actor in `pull_request` mode so the maintainer can merge. Agents never use it. See [repository-security.md](repository-security.md) for the reasoning, the access model, Actions settings and the secrets inventory.
+
+## AWS workflows
+
+Two workflows reach AWS through GitHub OIDC. They run only by manual dispatch from `main`, in the GitHub Environment `stage`, and are not required status checks. Pull requests never run them. Details, the CI role and the phase 1.3 deploy contract are in [github-oidc-runbook.md](github-oidc-runbook.md).
+
+- `aws-oidc-smoke.yml` assumes the CI role and checks the caller identity without printing it. It has no checkout.
+- `stage-terraform.yml` plans `infra/envs/stage` and applies that same saved plan when the `apply` input is checked. The concurrency group `stage-terraform` keeps runs from overlapping.
 
 ## CodeRabbit
 

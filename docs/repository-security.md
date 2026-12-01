@@ -37,10 +37,17 @@ Rules for using it:
 ## GitHub Actions
 
 - The default `GITHUB_TOKEN` is read-only and Actions cannot create or approve pull requests.
-- Every workflow declares `permissions` explicitly. `ci.yml` uses `contents: read`; the Discord workflow uses `permissions: {}`.
-- Third-party actions are allowed only from an explicit list (`actions/checkout`, `actions/setup-node`, `pnpm/action-setup`) and must be pinned to a full commit SHA. GitHub enforces the SHA pinning.
+- Every workflow declares `permissions` explicitly. `ci.yml` uses `contents: read`; the Discord workflow uses `permissions: {}`. The two AWS workflows declare `permissions: {}` at the top and grant `id-token: write` only to their `stage` job (`stage-terraform.yml` adds `contents: read` for the checkout).
+- Third-party actions are allowed only from an explicit list (`actions/checkout`, `actions/setup-node`, `pnpm/action-setup`, `aws-actions/configure-aws-credentials`) and must be pinned to a full commit SHA. GitHub enforces the SHA pinning.
 - Workflows from forks wait for maintainer approval when the author is a first-time contributor. Fork pull requests handled by `pull_request` workflows (CI) receive no secrets and a read-only token. The only exception is the Discord workflow: `pull_request_target` runs the workflow file from `main` with the secret available, which is safe only because it never runs pull request code.
-- `discord-pr-notifications.yml` uses `pull_request_target` and is the only workflow that reads a secret. It never checks out or runs code from the pull request. No workflow may combine a secret with code from an untrusted pull request.
+- `discord-pr-notifications.yml` uses `pull_request_target` and reads a repository secret. It never checks out or runs code from the pull request. No workflow may combine a secret with code from an untrusted pull request.
+- `aws-oidc-smoke.yml` and `stage-terraform.yml` are the only workflows that reach AWS. They run only by manual dispatch from `main`, in the GitHub Environment `stage`, and they read only that environment's secrets. See [github-oidc-runbook.md](github-oidc-runbook.md).
+
+### Environment `stage`
+
+- Deployment branches: `main` only, with no administrator bypass of the protection rules.
+- Its OIDC subject `repo:jlucasgaspar/certlab:environment:stage` is the only one the AWS CI role trusts.
+- No pull request workflow declares it.
 
 ## Security features
 
@@ -62,8 +69,12 @@ Record the name, purpose, scope, consumer, owner and rotation procedure. Never r
 | Name                  | Type   | Purpose                                              | Scope      | Consumer                                         | Owner         |
 | --------------------- | ------ | ---------------------------------------------------- | ---------- | ------------------------------------------------ | ------------- |
 | `DISCORD_WEBHOOK_URL` | Secret | Incoming webhook for pull request open/merge notices | Repository | `.github/workflows/discord-pr-notifications.yml` | `@jlucasgaspar` |
+| `AWS_ROLE_ARN` | Secret | ARN of the CI role assumed through OIDC | Environment `stage` | `aws-oidc-smoke.yml`, `stage-terraform.yml` | `@jlucasgaspar` |
+| `AWS_ACCOUNT_ID` | Secret | `certlab-stage` account ID, masked in logs and checked by the credentials action | Environment `stage` | `aws-oidc-smoke.yml`, `stage-terraform.yml` | `@jlucasgaspar` |
+| `TF_STATE_BUCKET` | Secret | Name of the Terraform state bucket | Environment `stage` | `stage-terraform.yml` | `@jlucasgaspar` |
+| `AWS_REGION` | Variable | AWS region of stage (`us-east-1`), not private | Environment `stage` | `aws-oidc-smoke.yml`, `stage-terraform.yml` | `@jlucasgaspar` |
 
-There are no Actions variables.
+None of these is a credential: AWS access uses temporary OIDC credentials, and no AWS access key exists in GitHub. The role ARN, account ID and bucket name are private identifiers, so they are secrets to keep them masked. Rotate them only when the underlying resource changes.
 
 ## External services inventory
 
