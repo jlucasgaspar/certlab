@@ -206,9 +206,15 @@ A safe negative test would need a token for another context, which only another 
 
 ## Rollback and removal
 
-The provider and the role carry `prevent_destroy`, so a plan that would destroy them fails instead. This covers a revert of the module, a rename that forces replacement and a deletion by mistake. The CI role cannot delete them anyway, because it has no IAM write action.
+The provider and the role carry `prevent_destroy`. While their configuration exists, a plan that would destroy them fails, for example after a rename that forces replacement.
 
-To stop managing them without deleting them, replace the module call in `infra/envs/stage/main.tf` with a `removed` block, and delete `imports.tf`:
+The protection lives in the configuration, so it does not cover removing it. If the module call or one of the resources is deleted from the code, for example by reverting this module, Terraform drops the `prevent_destroy` rule with it and plans to destroy what is still in the state. The CI role cannot execute that plan, because it has no IAM write action, so the apply fails with `AccessDenied`. A more privileged identity could execute it. Review every plan that destroys a federation resource and do not apply it: use the `removed` block below instead.
+
+To stop managing them without deleting them:
+
+1. Check that nothing else reads the `ci_role_arn` output (`git grep ci_role_arn`), then delete it from `infra/envs/stage/outputs.tf`. It references `module.github_oidc`, and Terraform cannot plan while it points to a module that no longer exists.
+2. Delete `infra/envs/stage/imports.tf`.
+3. Replace the module call in `infra/envs/stage/main.tf` with this block:
 
 ```hcl
 removed {
