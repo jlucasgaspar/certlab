@@ -8,7 +8,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-data_dir="$(cd "$(mktemp -d)" && pwd -P)"
+data_dir="$(mktemp -d)"
+data_dir="$(cd "$data_dir" && pwd -P)"
 trap 'rm -rf "$data_dir"' EXIT
 
 expected="$(tr -d '[:space:]' < infra/.terraform-version)"
