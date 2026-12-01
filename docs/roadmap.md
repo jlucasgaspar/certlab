@@ -35,7 +35,7 @@ Goal: a repository where AI agents can safely open PRs, and a login that works o
 - [x] AWS account hygiene: no root usage, MFA, AWS Budgets alerts.
 - [x] Terraform remote state (S3) and GitHub OIDC role for CI.
 - [x] Neon project for stage.
-- [ ] Phase 1.2 wrap-up: reconcile delivered work and roadmap checkboxes, replace the maintainer bypass with the two-account Code Owner review, verify versions and quality gates, and record follow-up work.
+- [x] Phase 1.2 wrap-up: reconcile delivered work and roadmap checkboxes, replace the maintainer bypass with the two-account Code Owner review, verify versions and quality gates, and record follow-up work.
 
 **1.3 Walking skeleton**
 - [ ] API with `/health` (Hono) deployed to Lambda + HTTP API by CI.

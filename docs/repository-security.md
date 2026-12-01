@@ -23,7 +23,7 @@ Settings:
 - Merge commits only, no force pushes and no branch deletion.
 - No bypass actor: not the repository admin role, not either maintainer account, no GitHub App and no workflow.
 
-**Pending until the bypass is removed.** The repository admin role is still a bypass actor in `pull_request` mode. The maintainer removes it after the phase 1.2 wrap-up pull request merges and after confirming, on a controlled pull request, that the approval of `@certlab-adm` counts as a Code Owner approval. Until then the "no bypass actor" line above is the target, not the configured state. Replace this paragraph with the removal date once the ruleset shows no bypass actor.
+The bypass actor was removed on 2026-12-01, after a controlled pull request showed that the approval of `@certlab-adm` counts as a Code Owner approval and that a content-changing push dismisses it. The ruleset has no bypass actor. The reverse direction (`@certlab-adm` as author, `@jlucasgaspar` as approver) is covered by the same `CODEOWNERS` rules and was not exercised with a pull request, because `@certlab-adm` does not open routine pull requests.
 
 ### Review model: two maintainer accounts
 
@@ -31,7 +31,7 @@ GitHub does not let an author approve their own pull request. Each pull request 
 
 Both accounts belong to the same maintainer. This separates duties and prevents merging by accident without a review, but it is **not** an independent review by a second person. The control from [ADR-0008](adr/0008-ai-first-guardrails.md) that a human other than the author approves every change is met only in that operational sense. Bring in a second person as a reviewer when the project has one.
 
-History: from 2026-11-27 until the phase 1.2 wrap-up, the repository admin role was a bypass actor in `pull_request` mode, because the sole maintainer was the only Code Owner. That bypass is no longer accepted: the maintainer removes it right after the phase 1.2 wrap-up pull request merges, and the wrap-up is complete only when the ruleset shows no bypass actor.
+History: from 2026-11-27 until the phase 1.2 wrap-up, the repository admin role was a bypass actor in `pull_request` mode, because the sole maintainer was the only Code Owner. That bypass was removed on 2026-12-01 and is no longer accepted or available.
 
 Rules:
 
