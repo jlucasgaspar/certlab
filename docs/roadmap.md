@@ -27,14 +27,15 @@ Goal: a repository where AI agents can safely open PRs, and a login that works o
 - [x] Renovate (weekly, grouped, no automerge). Dependabot security updates are also enabled for advisories.
 - [x] Discord webhook notifications when a pull request is opened and when one is merged into `main`; keep the webhook URL in a GitHub secret, never in the repository.
 - [x] Repository hardening: Code Owner review on `main`, access and Actions least privilege, secrets inventory, `SECURITY.md` and GitHub security features, documented in `docs/repository-security.md`.
-  - Delivered: `CODEOWNERS`, `SECURITY.md`, Code Owner approval rule, Actions least privilege, secrets inventory and Security features. The maintainer confirmed on 2026-11-27 that the installed GitHub Apps and the Discord webhook are in order. Known deviation: the repository admin role bypasses the approval rule so the sole maintainer can merge. Remove the bypass when a second reviewer exists (not a priority; see `docs/repository-security.md`).
+  - Delivered: `CODEOWNERS`, `SECURITY.md`, Code Owner approval rule, Actions least privilege, secrets inventory and Security features. The maintainer confirmed on 2026-11-27 that the installed GitHub Apps and the Discord webhook are in order. The repository admin bypass of the approval rule that existed at this point was removed in the phase 1.2 wrap-up, when `@certlab-adm` became the second Code Owner account (see `docs/repository-security.md`).
 - Dropped: the shared `docs/backlog.md` handoff between implementation agents and the PM agent. The maintainer decided not to build it (2026-11-27), so deferred findings are reported in the pull request instead.
 - [x] Phase 1.1 wrap-up: reconcile delivered work and roadmap checkboxes, update documentation and agent guidance, verify versions and quality gates, and record follow-up work.
 
 **1.2 Infrastructure bootstrap**
-- [ ] AWS account hygiene: no root usage, MFA, AWS Budgets alerts.
-- [ ] Terraform remote state (S3) and GitHub OIDC role for CI.
-- [ ] Neon project for stage.
+- [x] AWS account hygiene: no root usage, MFA, AWS Budgets alerts.
+- [x] Terraform remote state (S3) and GitHub OIDC role for CI.
+- [x] Neon project for stage.
+- [ ] Phase 1.2 wrap-up: reconcile delivered work and roadmap checkboxes, replace the maintainer bypass with the two-account Code Owner review, verify versions and quality gates, and record follow-up work.
 
 **1.3 Walking skeleton**
 - [ ] API with `/health` (Hono) deployed to Lambda + HTTP API by CI.
