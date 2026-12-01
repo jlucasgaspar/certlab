@@ -39,7 +39,7 @@ Rules:
 - `@certlab-adm` does not author commits or open routine pull requests.
 - Do not add a bypass actor to unblock a merge. Fix the failing check or get the approval.
 - Keep the 2FA recovery codes or a second passkey of each account in the maintainer's private store. If access to `@certlab-adm` is lost, recover the account through GitHub before merging anything; do not re-add a bypass actor or remove the approval rule to unblock a merge.
-- After changing `.github/CODEOWNERS`, the collaborators or the ruleset, test the review flow on a controlled pull request: it is blocked without the approval of the other account, and a new commit invalidates the approval.
+- After changing `.github/CODEOWNERS`, the collaborators or the ruleset, test the review flow on a controlled pull request: it is blocked without the approval of the other account, and a new commit that changes content invalidates the approval.
 - A change to `.github/CODEOWNERS` takes effect only after it is merged, because GitHub reads the file from the base branch.
 
 ## GitHub Actions
