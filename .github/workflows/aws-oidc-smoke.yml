@@ -26,6 +26,9 @@ jobs:
           mask-aws-account-id: true
           role-session-name: github-${{ github.run_id }}-${{ github.run_attempt }}
           role-duration-seconds: 900
+          # The check needs only the caller identity, so the session cannot touch the state.
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[{"Sid":"ReadCallerIdentity","Effect":"Allow","Action":"sts:GetCallerIdentity","Resource":"*"}]}
       - name: Check the caller identity
         env:
           EXPECTED_SESSION: assumed-role/stage-certlab-ci-deploy/github-${{ github.run_id }}-${{ github.run_attempt }}

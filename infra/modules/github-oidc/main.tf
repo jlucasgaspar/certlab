@@ -19,6 +19,12 @@ resource "aws_iam_openid_connect_provider" "github" {
   client_id_list = [local.github_audience]
 
   # AWS validates GitHub tokens against its own trusted root CAs, so no thumbprint is pinned.
+
+  lifecycle {
+    # Destroying the provider cuts every GitHub Actions workflow off from AWS. To stop managing it,
+    # use a `removed` block with `destroy = false` (see docs/github-oidc-runbook.md).
+    prevent_destroy = true
+  }
 }
 
 data "aws_iam_policy_document" "trust" {
@@ -52,6 +58,11 @@ resource "aws_iam_role" "ci" {
   description          = "GitHub Actions role for trusted workflows of the stage environment."
   assume_role_policy   = data.aws_iam_policy_document.trust.json
   max_session_duration = var.max_session_duration
+
+  lifecycle {
+    # CI cannot recreate the identity it runs as. See the provider above.
+    prevent_destroy = true
+  }
 }
 
 locals {
