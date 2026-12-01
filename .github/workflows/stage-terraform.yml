@@ -1,0 +1,59 @@
+name: Stage Terraform
+
+# Plans infra/envs/stage and, when asked, applies that same saved plan.
+# Manual only, from main, in the `stage` environment, one run at a time.
+# Phase 1.3 replaces the manual trigger with a push to main (see docs/github-oidc-runbook.md).
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Apply the plan produced by this run
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: stage-terraform
+  cancel-in-progress: false
+
+jobs:
+  terraform:
+    name: Stage Terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: github.ref == 'refs/heads/main'
+    environment: stage
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: infra/envs/stage
+    env:
+      TF_IN_AUTOMATION: 'true'
+      TF_INPUT: 'false'
+      TF_VAR_allowed_account_id: ${{ secrets.AWS_ACCOUNT_ID }}
+      TF_VAR_state_bucket_name: ${{ secrets.TF_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-terraform
+      - name: Assume the CI role
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          allowed-account-ids: ${{ secrets.AWS_ACCOUNT_ID }}
+          mask-aws-account-id: true
+          role-session-name: github-${{ github.run_id }}-${{ github.run_attempt }}
+          role-duration-seconds: 3600
+      - name: Terraform init
+        run: terraform init -no-color -lockfile=readonly -backend-config="bucket=${TF_VAR_state_bucket_name}"
+      - name: Terraform plan
+        run: terraform plan -no-color -out=tfplan
+      - name: Terraform apply
+        if: inputs.apply
+        # Applies exactly the plan shown in the previous step. The plan file never leaves the runner.
+        run: terraform apply -no-color tfplan

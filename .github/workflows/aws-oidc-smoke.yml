@@ -1,0 +1,39 @@
+name: AWS OIDC smoke test
+
+# Proves that a trusted workflow obtains temporary AWS credentials through OIDC.
+# Manual only, from main, in the `stage` environment. It never checks out code.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  smoke:
+    name: AWS OIDC smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.ref == 'refs/heads/main'
+    environment: stage
+    permissions:
+      id-token: write
+    steps:
+      - name: Assume the CI role
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          allowed-account-ids: ${{ secrets.AWS_ACCOUNT_ID }}
+          mask-aws-account-id: true
+          role-session-name: github-${{ github.run_id }}-${{ github.run_attempt }}
+          role-duration-seconds: 900
+      - name: Check the caller identity
+        env:
+          EXPECTED_SESSION: assumed-role/stage-certlab-ci-deploy/github-${{ github.run_id }}-${{ github.run_attempt }}
+        # Prints only the role and session names, never the ARN, account ID or credentials.
+        run: |
+          arn="$(aws sts get-caller-identity --query Arn --output text)"
+          if [[ "$arn" != *":${EXPECTED_SESSION}" ]]; then
+            echo "::error::The caller identity is not the expected CI role session."
+            exit 1
+          fi
+          echo "OIDC smoke test passed: ${EXPECTED_SESSION#assumed-role/}"
