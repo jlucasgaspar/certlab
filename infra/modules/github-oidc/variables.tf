@@ -4,12 +4,12 @@ variable "role_name" {
 }
 
 variable "github_subject" {
-  description = "Exact `sub` claim allowed to assume the role, for example repo:<owner>/<repo>:environment:<name>. Wildcards are rejected."
+  description = "Exact immutable `sub` claim allowed to assume the role: repo:<owner>@<owner-id>/<repo>@<repo-id>:environment:<name>. Wildcards are rejected."
   type        = string
 
   validation {
-    condition     = can(regex("^repo:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+:environment:[A-Za-z0-9_.-]+$", var.github_subject))
-    error_message = "The subject must be repo:<owner>/<repo>:environment:<name>, with no wildcard."
+    condition     = can(regex("^repo:[A-Za-z0-9_.-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+:environment:[A-Za-z0-9_.-]+$", var.github_subject))
+    error_message = "The subject must be repo:<owner>@<owner-id>/<repo>@<repo-id>:environment:<name>, with no wildcard."
   }
 }
 
