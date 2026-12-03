@@ -208,7 +208,7 @@ Trust policy:
 }
 ```
 
-Permission policy. This is the document rendered by `infra/modules/github-oidc` with the phase 1.3 statements (LAB-33); the first five statements are unchanged. The console policy must be identical, statement by statement, to what Terraform renders, or the first plan shows an update that the CI role cannot apply:
+Permission policy. This is the document rendered by `infra/modules/github-oidc` with the phase 1.3 statements (LAB-33); the first five statements are unchanged. Paste it as it is. The provider compares policy documents semantically, so the order of statements and actions is not significant, but the console policy must have the same set of statements, actions, resources and conditions as what Terraform renders, or the first plan shows an update that the CI role cannot apply:
 
 ```json
 {

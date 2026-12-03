@@ -76,6 +76,7 @@ jobs:
         working-directory: infra/envs/stage
         # The URL comes from the Terraform output, the single source (docs/stage-api-deploy.md).
         # It is masked before any later step can use it and is never written to the job summary.
+        # No step uses the URL yet. It stays so the smoke test of LAB-34 starts with a masked value.
         run: |
           api_url="$(terraform output -raw api_url)"
           echo "::add-mask::${api_url}"
