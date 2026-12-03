@@ -96,6 +96,8 @@ await build({
   platform: 'node',
   format: 'esm',
   target,
+  // Keep minify off. If it is ever enabled, also set keepNames: true: the logs report errorType from
+  // constructor.name, which minification would turn into a mangled name.
   minify: false,
   sourcemap: false,
   legalComments: 'none',
