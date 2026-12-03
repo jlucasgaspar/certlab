@@ -1,5 +1,6 @@
 import { swaggerUI } from '@hono/swagger-ui';
 import { OpenAPIHono } from '@hono/zod-openapi';
+import { requestId } from 'hono/request-id';
 
 import { errorResponse } from './http/errors';
 import { createHealthRoutes } from './health/routes';
@@ -16,6 +17,10 @@ export interface AppOptions {
  */
 export function createApp(options: AppOptions = {}) {
   const app = new OpenAPIHono();
+
+  // Every request carries a request id (`X-Request-Id`): a valid incoming value is
+  // kept, otherwise one is generated. It is also exposed as `c.get('requestId')`.
+  app.use(requestId());
 
   app.route('/', createHealthRoutes());
   app.notFound((c) => errorResponse(c, 404, 'not_found'));

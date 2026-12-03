@@ -68,3 +68,20 @@ describe('unknown route', () => {
     expect(pt.error.message).not.toBe(en.error.message);
   });
 });
+
+describe('request id', () => {
+  it('generates one for a request without it, on routes and not-found', async () => {
+    for (const path of ['/health', '/nope']) {
+      const id = (await app.request(path)).headers.get('X-Request-Id');
+      expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    }
+  });
+
+  it('keeps a valid incoming id and replaces an invalid one', async () => {
+    const kept = await app.request('/health', { headers: { 'X-Request-Id': 'abc-123' } });
+    expect(kept.headers.get('X-Request-Id')).toBe('abc-123');
+
+    const replaced = await app.request('/health', { headers: { 'X-Request-Id': 'bad id!' } });
+    expect(replaced.headers.get('X-Request-Id')).not.toBe('bad id!');
+  });
+});

@@ -24,4 +24,17 @@ describe('Lambda adapter', () => {
     expect(result.headers['content-language']).toBe('pt-BR');
     expect(errorEnvelopeSchema.parse(JSON.parse(result.body)).error.code).toBe('not_found');
   });
+
+  it('carries a request id on success and on error responses', async () => {
+    for (const path of ['/health', '/missing']) {
+      const result = await handler(httpApiEvent(path), context);
+      expect(result.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+    }
+  });
+
+  it('keeps a valid incoming request id', async () => {
+    const result = await handler(httpApiEvent('/health', { 'x-request-id': 'abc-123' }), context);
+
+    expect(result.headers['x-request-id']).toBe('abc-123');
+  });
 });
