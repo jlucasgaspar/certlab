@@ -8,14 +8,27 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "dev": "tsx watch src/node-entry.ts",
     "lint": "eslint src test",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "devDependencies": {
     "@certlab/config": "workspace:*",
+    "@types/aws-lambda": "8.10.164",
+    "@types/node": "catalog:",
     "eslint": "catalog:",
+    "tsx": "4.23.15",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@certlab/contracts": "workspace:*",
+    "@hono/aws-lambda": "1.0.2",
+    "@hono/node-server": "2.1.11",
+    "@hono/swagger-ui": "0.6.2",
+    "@hono/zod-openapi": "1.6.3",
+    "hono": "catalog:",
+    "zod": "catalog:"
   }
 }

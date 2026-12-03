@@ -4,7 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
-    "./workspace-name": "./src/workspace-name.ts"
+    "./workspace-name": "./src/workspace-name.ts",
+    "./errors": "./src/errors.ts",
+    "./health": "./src/health.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -17,5 +19,8 @@
     "eslint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "dependencies": {
+    "zod": "catalog:"
   }
 }
