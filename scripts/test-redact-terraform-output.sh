@@ -126,6 +126,55 @@ grep -Fq 'zzz999yyy8' <<<"$out" && fail 'replacement diff: the new value was not
 [[ "$(grep -c 'api_id = "\*\*\*" -> "\*\*\*"' <<<"$out")" -eq 2 ]] || fail 'replacement diff: both values must be redacted'
 grep -Fq '# forces replacement' <<<"$out" || fail 'replacement diff: the trailing comment changed'
 
+# 3c. Case, the "elapsed" form, fips hosts, URL-encoded paths and provider errors in parentheses.
+upper_id="ABC123DEF4"
+forms="$(cat <<SAMPLE
+aws_apigatewayv2_api.api: Still modifying... [id=$id, 10s elapsed]
+https://$upper_id.EXECUTE-API.US-EAST-1.AMAZONAWS.COM/health
+https://$id.execute-api-fips.us-east-1.amazonaws.com/health
+GET https://apigateway.us-east-1.amazonaws.com/v2/tags/arn%3Aaws%3Aapigateway%3Aus-east-1%3A%3A%2Fapis%2F$id
+Error: waiting for API Gateway v2 API ($id) update: timeout
+Error: reading API Gateway V2 Integration ($upper_id/k1m2n3o): not found
+the same id in capitals, $upper_id, and in lower case, $id
+SAMPLE
+)"
+out="$(printf '%s\n' "$forms" | scripts/redact-terraform-output.sh)"
+assert_no_id "$out" 'case and forms'
+if grep -Fiq -- "$id" <<<"$out"; then fail 'case and forms: the id is still there in another case'; fi
+grep -Fq '[id=***, 10s elapsed]' <<<"$out" || fail 'elapsed form: not redacted as expected'
+grep -Fq 'https://***.EXECUTE-API.US-EAST-1.AMAZONAWS.COM/health' <<<"$out" || fail 'uppercase host: not redacted as expected'
+grep -Fq 'https://***.execute-api-fips.us-east-1.amazonaws.com/health' <<<"$out" || fail 'fips host: not redacted as expected'
+grep -Fq '%2Fapis%2F***' <<<"$out" || fail 'encoded path: not redacted as expected'
+grep -Fq 'waiting for API Gateway v2 API (***) update: timeout' <<<"$out" || fail 'provider error: not redacted as expected'
+grep -Fq 'API Gateway V2 Integration (***/k1m2n3o)' <<<"$out" || fail 'integration error: not redacted as expected'
+
+# The error form alone teaches the id: it has no [id=...] line before it, and the id then shows up on
+# its own on a later line.
+only_error="$(printf 'Error: reading API Gateway v2 API (%s): operation error\nlater line with %s alone\n' "$id" "$id")"
+out="$(printf '%s\n' "$only_error" | scripts/redact-terraform-output.sh)"
+assert_no_id "$out" 'learned from an error'
+
+# An IAM action and ARNs without an id are not changed.
+iam='Action: execute-api:Invoke on arn:aws:execute-api:us-east-1:*:* and arn:aws:apigateway:us-east-1::/apis/*'
+out="$(printf '%s\n' "$iam" | scripts/redact-terraform-output.sh)"
+[[ "$out" == "$iam" ]] || fail "an IAM action or an ARN without an id changed: $out"
+
+# 3d. The id is known from the start (STAGE_API_IDS), so a line that carries it alone is redacted
+#     even before Terraform prints any [id=...] line.
+out="$(printf 'standalone %s here\nUPPER %s here\n' "$id" "$upper_id" | STAGE_API_IDS="$id" scripts/redact-terraform-output.sh)"
+assert_no_id "$out" 'seeded id'
+grep -Fq 'standalone *** here' <<<"$out" || fail 'seeded id: not redacted as expected'
+# A seed that is not an id is ignored.
+out="$(printf 'plain text\n' | STAGE_API_IDS='a; rm -rf x' scripts/redact-terraform-output.sh)"
+[[ "$out" == 'plain text' ]] || fail 'a bad seed changed the output'
+
+# 3e. Long lines stay linear: 200 KB of letters and digits, with and without a host name, within 20 s.
+long="$(head -c 200000 /dev/zero | tr '\0' 'a')"
+SECONDS=0
+printf '%s\n' "$long" | scripts/redact-terraform-output.sh >/dev/null
+printf '%s.execute-api.us-east-1.amazonaws.com %s\n' "$long" "$long" | scripts/redact-terraform-output.sh >/dev/null
+[[ "$SECONDS" -lt 20 ]] || fail "long lines took $SECONDS seconds"
+
 # 4. Output without an id is unchanged, byte for byte.
 plain=$'Terraform has been successfully initialized!\nNo changes. Your infrastructure matches the configuration.'
 out="$(printf '%s\n' "$plain" | scripts/redact-terraform-output.sh)"
@@ -158,5 +207,25 @@ assert_no_id "$(cat "$workdir/check-out")" 'the check output'
 printf 'url https://zzz999yyy8.execute-api.us-east-1.amazonaws.com/\n' > "$workdir/leaked-host.log"
 if scripts/check-terraform-log-redaction.sh stage-certlab-api us-east-1 "$workdir/leaked-host.log" >/dev/null 2>&1; then fail 'the check passed on a leaked host'; fi
 scripts/check-terraform-log-redaction.sh stage-certlab-api us-east-1 "$workdir/missing.log" >/dev/null || fail 'the check failed when there is no log'
+
+# The check is case insensitive and knows fips hosts and encoded paths.
+for leak in "upper $(printf '%s' "$id" | tr 'a-z' 'A-Z') here" 'url https://zzz999yyy8.EXECUTE-API-FIPS.us-east-1.amazonaws.com/' 'arn%3Aaws%3Aapigateway%3Aus-east-1%3A%3A%2Fapis%2Fzzz999yyy8'; do
+  printf '%s\n' "$leak" > "$workdir/leak-form.log"
+  if scripts/check-terraform-log-redaction.sh stage-certlab-api us-east-1 "$workdir/leak-form.log" >"$workdir/check-out" 2>&1; then fail "the check passed on: $leak"; fi
+  assert_no_id "$(cat "$workdir/check-out")" 'the check output'
+done
+printf 'redacted https://***.execute-api.us-east-1.amazonaws.com/ and /apis/*** and %%2Fapis%%2F***\n' > "$workdir/clean.log"
+scripts/check-terraform-log-redaction.sh stage-certlab-api us-east-1 "$workdir/clean.log" >/dev/null || fail 'the check failed on a redacted log'
+
+# 7. mask-stage-api.sh hands the id to the next steps through GITHUB_ENV, and prints no id.
+env_file="$workdir/github-env"
+: > "$env_file"
+out="$(GITHUB_ENV="$env_file" scripts/mask-stage-api.sh stage-certlab-api us-east-1)"
+grep -Fxq "STAGE_API_IDS=$id" "$env_file" || fail 'mask-stage-api.sh did not export the id for the filter'
+if grep -v '^::add-mask::' <<<"$out" | grep -Fq -- "$id"; then fail 'mask-stage-api.sh printed the id outside add-mask'; fi
+: > "$env_file"
+FAKE_IDS="" GITHUB_ENV="$env_file" scripts/mask-stage-api.sh stage-certlab-api us-east-1 >/dev/null
+[[ ! -s "$env_file" ]] || fail 'mask-stage-api.sh exported an id when there is no API'
+
 
 printf 'Redaction tests passed.\n'

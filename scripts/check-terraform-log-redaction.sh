@@ -27,7 +27,10 @@ fi
 
 leaked=0
 
-if grep -Eq '[a-z0-9]\.execute-api\.' "$log_file"; then
+# Case insensitive. An unredacted host name (also execute-api-fips) or API path ends in letters or
+# digits, a redacted one ends in ***. URL-encoded ids need no rule of their own: an id is letters and
+# digits, so it is never encoded, and the %2Fapis%2F path is covered here.
+if grep -Eiq '[a-z0-9]\.execute-api(-fips)?\.|(/|%2f)apis(/|%2f)[a-z0-9]' "$log_file"; then
   leaked=1
 fi
 
@@ -35,7 +38,7 @@ ids="$("$aws_cli" apigatewayv2 get-apis --region "$region" \
   --query "Items[?Name=='${api_name}'].ApiId" --output text)"
 
 for id in $ids; do
-  if [[ "$id" =~ ^[a-z0-9]{8,12}$ ]] && grep -Fq -- "$id" "$log_file"; then
+  if [[ "$id" =~ ^[a-z0-9]{8,12}$ ]] && grep -Fiq -- "$id" "$log_file"; then
     leaked=1
   fi
 done

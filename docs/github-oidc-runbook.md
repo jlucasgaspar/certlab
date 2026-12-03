@@ -434,4 +434,6 @@ The next `Stage Terraform` apply then drops them from the state and leaves them 
 
 ## Phase 1.3 deploy contract
 
+Before the first apply of phase 1.3, LAB-45 must be done: the OIDC smoke workflow and a `Stage Terraform` dispatch without apply, both on the `main` with the corrected subject, must show no change to the federation resources. Those prerequisite dispatches are separate from the plan-only and apply dispatches of LAB-33 (see [First deploy sequence](stage-api-deploy.md#first-deploy-sequence)).
+
 Phase 1.3 extends `Stage Terraform` without changing the identity rules: pull requests never receive AWS credentials and never declare `environment: stage`, the `stage` environment runs only from `main`, and the CI role cannot change its own trust or policy. The full contract (artifact, deletion guard, first deploy sequence, rollback, HTTP contract) is in [stage-api-deploy.md](stage-api-deploy.md), and the IAM matrix is in [Phase 1.3 permission matrix](#phase-13-permission-matrix).

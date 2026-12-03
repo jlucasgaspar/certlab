@@ -134,6 +134,8 @@ The Lambda execution role is a console-created resource that Terraform adopts, f
   1. **Redaction of the Terraform output, from the first apply on.** The `plan` and `apply` steps run through `scripts/run-redacted.sh`, which pipes Terraform's output (both streams) through `scripts/redact-terraform-output.sh`. The filter learns the id from the `aws_apigatewayv2_api...[id=...]` line and replaces it everywhere in the following lines, and it also replaces the id in any `execute-api` host name or ARN, in `/apis/<id>` paths and in `api_id = "..."`, with `***`. It changes nothing else, keeps the exit status of Terraform (`pipefail`) and fails the step if the filter fails, so the output is never printed unfiltered. This is the only filtering of Terraform output, and it exists because the first apply creates the id after any mask could know it. The filter, the wrapper and the post-run check are tested offline by `scripts/test-redact-terraform-output.sh` (realistic output of a first apply, of an apply that fails after the API was created, and of a later plan; run by the `Terraform` CI job).
   2. **Mask before `terraform init`.** Every dispatch runs `scripts/mask-stage-api.sh`, which looks the API up by name with `aws apigatewayv2 get-apis` (the `apigateway:GET` on `/apis` that the matrix already grants) and masks the id and the `https://<id>.execute-api.<region>.amazonaws.com` URL for the GitHub runner. It prints nothing else and succeeds when the API does not exist yet. `scripts/test-mask-stage-api.sh` tests it.
 
+  Scope and limits of the redaction. In scope, each with an offline test: the id known from the start (when the API already exists, `scripts/mask-stage-api.sh` passes it to the filter through `STAGE_API_IDS` in `GITHUB_ENV`, never to the log), case-insensitive matching in the filter and in the check, `execute-api-fips` hosts, the `[id=..., 10s elapsed]` form, provider errors that quote the id in parentheses (`reading API Gateway v2 API (<id>)`), execute-api ARNs, `/apis/<id>` paths and the `%2Fapis%2F<id>` form that an SDK URL for a tags call would contain. Diagnostic messages of the filter and the check never contain the id. Documented limits: an id printed on its own before anything identifies it on the very first apply (when no id is known yet), and URL-encoded forms that this flow does not produce, cannot be recognized by a filter; the post-run check is the safety net for them. The filter uses `index()` and a bounded walk instead of open-ended regular expressions, so long lines stay linear (a 200 KB line is tested).
+
   After the apply, the step `Check the log redaction` runs `scripts/check-terraform-log-redaction.sh`, also after a failed apply. It looks up the API id and fails the job if the id or an unredacted `execute-api` host name is in the redacted log. Deleting the logs of the run is therefore a **fallback**, only when that step fails (see the [first deploy sequence](#first-deploy-sequence)).
 - **Before the domain.** `api_url` is the default `execute-api` URL. The output is sensitive, the workflow masks the value with `add-mask` before using it, and it never goes to the job summary. Evidence in issues and pull requests records only the status code and the date. The account ID and the state bucket name stay out of logs and evidence as well.
 - **After the domain.** LAB-37 changes the output to point to `api.stage.<domain>`, and the API sets `disable_execute_api_endpoint` so the default endpoint stops answering. From then on the smoke test uses the domain.
@@ -160,7 +162,14 @@ Cookies in phase 1.4 need the API and the future web UI of stage to share the sa
 
 The maintainer runs these steps in order, after the pull request of LAB-33 is merged. The workflow is `Stage Terraform`, by dispatch from `main`.
 
-**Hold: do not dispatch with `apply` until LAB-45 is merged and the OIDC smoke workflow plus a `Stage Terraform` dispatch without apply on that `main` show no change to the federation resources.** Those two runs are the prerequisite check and are allowed; every other dispatch waits. LAB-45 updates the OIDC subject of the CI role after the repository rename, and it blocks the first apply of this sequence.
+**Hold: do not dispatch with `apply` until LAB-45 is merged and the prerequisite check below passes.** LAB-45 updates the OIDC subject of the CI role after the repository rename. Today `infra/envs/stage/main.tf` (`github_subject`) and the trust policy documented in [github-oidc-runbook.md](github-oidc-runbook.md) still carry the old repository slug, which is why the hold exists.
+
+**Prerequisite dispatches (LAB-45, not part of the LAB-33 sequence).** They are allowed during the hold, run on the `main` that contains the corrected subject, and come before step 4:
+
+- **P1.** Run `.github/workflows/aws-oidc-smoke.yml` (`AWS OIDC smoke test`). It must assume the CI role and end with the success message.
+- **P2.** Dispatch `Stage Terraform` **without apply** on that `main`. "No change" means the plan shows no change to the federation resources (the OIDC provider, the CI role and its inline policy): no update, replace or import for them. If LAB-33 is already merged when P2 runs, the plan also shows its 2 imports and 7 creations; step 4 reviews those, and P2 only checks that nothing changes for the federation resources.
+
+Every other dispatch, and every dispatch with `apply`, waits until P1 and P2 pass.
 
 1. **Merge** the pull request of LAB-33 (Terraform for the function, log group, HTTP API and permissions, the build script, the build step in the manual `Stage Terraform` workflow and the widened CI policy in code).
 2. **Create the execution role in the console** with the exact values of the code: name, path `/`, description, trust policy and the four tags on the role (with `managed-by = terraform`), and the inline policy `stage-certlab-api` (which has no description or tags).
@@ -212,7 +221,7 @@ aws apigatewayv2 get-stage --api-id "$API_ID" --stage-name '$default' \
   --query '{autoDeploy:AutoDeploy,rate:DefaultRouteSettings.ThrottlingRateLimit,burst:DefaultRouteSettings.ThrottlingBurstLimit}'
 ```
 
-Function. Expect `nodejs26.x`, `arm64`, 256, 10, `Text`, the log group `/aws/lambda/stage-certlab-api`, no reserved concurrency (empty output) and an invoke policy limited to `GET /health`:
+Function. Expect `nodejs26.x`, `arm64`, 256, 10, `Text`, the log group `/aws/lambda/stage-certlab-api`, no reserved concurrency (the output is exactly `{}`) and an invoke policy limited to `GET /health`:
 
 ```sh
 aws lambda get-function-configuration --function-name stage-certlab-api \
@@ -237,21 +246,23 @@ The API Gateway 404 without a Lambda invocation. First call only the unknown pat
 
 ```sh
 START="$(($(date +%s) * 1000))"
-curl -s -w '\nunknown path: %{http_code}\n' "$API_URL/nope"    # body {"message":"Not Found"}, status 404
+curl -s -w '\nunknown path: %{http_code}\n' "$API_URL/nope" 2>/dev/null    # body {"message":"Not Found"}, status 404
 sleep 30
 aws logs filter-log-events --log-group-name /aws/lambda/stage-certlab-api --start-time "$START" \
   --filter-pattern '"REPORT"' --query 'length(events)'          # expect 0
 
-curl -s -o /dev/null -w 'control GET /health: %{http_code}\n' "$API_URL/health"
+curl -s -o /dev/null -w 'control GET /health: %{http_code}\n' "$API_URL/health" 2>/dev/null
 sleep 30
 aws logs filter-log-events --log-group-name /aws/lambda/stage-certlab-api --start-time "$START" \
   --filter-pattern '"REPORT"' --query 'length(events)'          # expect 1 or more
 ```
 
+`curl -S` (or `-sS`) prints the URL in its error messages, for example `Could not resolve host`, so these commands use `-s` and send curl's own errors to `/dev/null`. If a call returns nothing, check the status code with `-w` before anything else, and never paste a raw curl error.
+
 Last, the health check, after the log checks so that its invocation is not counted in them. Expect `HTTP/2 200`, an `X-Request-ID` header and the body `{"status":"ok"}`:
 
 ```sh
-curl -sS -i "$API_URL/health"
+curl -s -i "$API_URL/health" 2>/dev/null
 ```
 
 As an alternative, compare the `Invocations` metric of the function (`aws cloudwatch get-metric-statistics --namespace AWS/Lambda --metric-name Invocations --dimensions Name=FunctionName,Value=stage-certlab-api` over the period); it can lag by a few minutes. If the read-only profile lacks a `logs:` or `cloudwatch:` read action for these calls, record that and use the console instead.
