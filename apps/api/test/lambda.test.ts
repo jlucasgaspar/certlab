@@ -119,4 +119,40 @@ describe('Lambda adapter logging', () => {
     });
     expect(logs.raw()).not.toContain('SENTINEL_INTERNAL_DETAIL');
   });
+
+  it.each([
+    ['a string', () => 'SENTINEL_THROWN_STRING'],
+    ['an object', () => ({ secret: 'SENTINEL_THROWN_STRING' })],
+    ['null', () => null],
+  ])('does not reject the invocation when a handler throws %s', async (_name, value) => {
+    const logs = captureLogs();
+    const app = createApp({ logger: logs.logger });
+    app.get('/throws', () => {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
+      throw value();
+    });
+
+    const result = await handle(app)(httpApiEvent('/throws'), context);
+
+    expect(result.statusCode).toBe(500);
+    expect(errorEnvelopeSchema.parse(JSON.parse(result.body)).error.code).toBe('internal_error');
+    expect(result.body).not.toContain('SENTINEL_THROWN_STRING');
+    expect(logs.lines()).toHaveLength(1);
+    expect(logs.lines()[0]).toMatchObject({
+      level: 'error',
+      requestId: result.headers['x-request-id'],
+      status: 500,
+    });
+    expect(logs.raw()).not.toContain('SENTINEL_THROWN_STRING');
+  });
+
+  it('works without a Lambda context and logs no lambdaRequestId', async () => {
+    const logs = captureLogs();
+
+    const result = await createHandler(logs.logger)(httpApiEvent('/health'), undefined);
+
+    expect(result.statusCode).toBe(200);
+    expect(logs.lines()[0]).toMatchObject({ apiGatewayRequestId: 'request-id' });
+    expect(logs.lines()[0]).not.toHaveProperty('lambdaRequestId');
+  });
 });

@@ -167,6 +167,52 @@ describe('500', () => {
   });
 });
 
+describe('500 from values that are not errors', () => {
+  it.each([
+    ['a string', () => 'SENTINEL_THROWN_STRING'],
+    ['an object', () => ({ secret: 'SENTINEL_THROWN_STRING' })],
+    ['null', () => null],
+    ['undefined', () => undefined],
+  ])('answers the sanitized 500 and logs once when a handler throws %s', async (_name, value) => {
+    const { app, logs } = setup();
+    app.get('/throws', () => {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
+      throw value();
+    });
+
+    const response = await app.request('/throws', { headers: { 'Accept-Language': 'pt-BR' } });
+    const text = await response.text();
+
+    expect(response.status).toBe(500);
+    expect(response.headers.get('Content-Language')).toBe('pt-BR');
+    expect(errorEnvelopeSchema.parse(JSON.parse(text)).error.code).toBe('internal_error');
+    expect(text).not.toContain('SENTINEL_THROWN_STRING');
+    expect(logs.lines()).toHaveLength(1);
+    expect(logs.lines()[0]).toMatchObject({
+      level: 'error',
+      requestId: response.headers.get('X-Request-ID'),
+      status: 500,
+      errorType: 'Error',
+    });
+    expect(logs.raw()).not.toContain('SENTINEL_THROWN_STRING');
+  });
+
+  it('logs the constructor name, not the caller controllable name property', async () => {
+    const { app, logs } = setup();
+    class CustomFailure extends Error {}
+    app.get('/named', () => {
+      const error = new CustomFailure('m');
+      error.name = 'SENTINEL_ERROR_NAME';
+      throw error;
+    });
+
+    await app.request('/named');
+
+    expect(logs.lines()[0]).toMatchObject({ status: 500, errorType: 'CustomFailure' });
+    expect(logs.raw()).not.toContain('SENTINEL_ERROR_NAME');
+  });
+});
+
 describe('404 languages', () => {
   it.each([
     [undefined, 'en', 'The requested resource was not found.'],

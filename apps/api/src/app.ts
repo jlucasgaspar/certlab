@@ -9,6 +9,7 @@ import {
   type PlatformIdsReader,
   type RequestLoggingVariables,
 } from './http/request-logging';
+import { errorTypeOf, normalizeThrownValues } from './http/thrown-values';
 import { createLogger, type Logger } from './observability/logger';
 import { openApiConfig } from './openapi';
 
@@ -36,6 +37,7 @@ export function createApp(options: AppOptions = {}) {
   // kept, otherwise one is generated. It is also exposed as `c.get('requestId')`.
   app.use(requestId());
   app.use(requestLogging(options.logger ?? createLogger(), options.readPlatformIds));
+  app.use(normalizeThrownValues);
 
   app.route('/', createHealthRoutes());
   app.notFound((c) => errorResponse(c, 404, 'not_found'));
@@ -43,7 +45,7 @@ export function createApp(options: AppOptions = {}) {
   // Any error thrown by a handler becomes a generic 500. The exception itself
   // never reaches the response or the logs, only its type for diagnosis.
   app.onError((error, c) => {
-    c.set('errorType', error instanceof Error ? error.name : typeof error);
+    c.set('errorType', errorTypeOf(error));
     return errorResponse(c, 500, 'internal_error');
   });
 
