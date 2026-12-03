@@ -183,7 +183,7 @@ After the first deploy, a push to `main` runs the pipeline in [Rules preserved](
 ## Failure, drift and rollback limits
 
 - **Failure in the middle of an apply.** A resource that Terraform created but could not finish is left `tainted` in the state, and the next plan proposes a replacement. The deletion guard blocks it and the CI role could not execute it. The way out is that the maintainer deletes the resource in the console, and also each dependent resource that the plan replaces with it, such as the `aws_lambda_permission` whose `source_arn` contains the HTTP API `execution_arn`. The next plan creates them again.
-- **Reverting the whole first deployment is not an emergency shutdown.** After the first apply, a public endpoint, the invoke permission and the widened CI policy exist. A `git revert` of the code does not remove those AWS resources and does not restore the old CI policy, because the CI role cannot delete and the policy is applied in the console. Stopping the API means the maintainer decides and acts. First stop new deploys: wait for any running `Stage Terraform` run to finish and disable the workflow in GitHub (the concurrency group serializes runs, not console changes, and a later dispatch would create the resources again). Then, for example, delete the resources in the console, then remove them from the state with a reviewed `removed` block, and restore the previous CI policy in the console.
+- **Reverting the whole first deployment is not an emergency shutdown.** After the first apply, a public endpoint, the invoke permission and the widened CI policy exist. A `git revert` of the code does not remove those AWS resources and does not restore the old CI policy, because the CI role cannot delete and the policy is applied in the console. Stopping the API means the maintainer decides and acts. First stop new deploys: disable the workflow in GitHub, then wait for every running and pending `Stage Terraform` run to finish (the concurrency group serializes runs, not console changes, disabling does not cancel a run that already started, and a later dispatch would create the resources again). Then, for example, delete the resources in the console, then remove them from the state with a reviewed `removed` block, and restore the previous CI policy in the console.
 - **Revert of a change that forces replacement.** The same applies to a `git revert` that would make Terraform replace a resource: the guard blocks it. Rollback by `git revert` works only for in-place changes (code, memory, timeout, throttling, tags). For a change that forces replacement, delete in the console first, together with each dependent resource that the plan also replaces, and plan again.
 - **Removing a setting that needs a delete action.** The CI role has no `logs:DeleteRetentionPolicy`, so removing the retention of the log group would be an in-place update that fails with `AccessDenied`, the same case as the tag below. The guard does not catch it either.
 - **Tag removal on API Gateway.** Removing a tag from an API Gateway resource appears in the plan as an in-place update (`["update"]`), not as a delete, so the deletion guard does not catch it. The apply would fail with `AccessDenied`, because the CI role has no `apigateway:DELETE`, and that permission is not granted, not even limited to `/tags/*`. When a plan removes a tag from an API Gateway resource, the maintainer removes that tag in the console before the apply, and the next plan shows no change for it. From LAB-34 on, the automatic apply does not pause, so the tag must be removed in the console before the merge of the pull request that removes it from the code. Between the console removal and that merge, no other merge enters `main`, because the code still declares the tag and an unrelated pipeline run would plan it as an update and add it back. A plan that puts the tag back is the same situation, not drift: remove the tag in the console again before the apply. The drift rule below does not cover API Gateway tags.
@@ -230,12 +230,6 @@ aws logs describe-log-groups --log-group-name-prefix /aws/lambda/stage-certlab-a
   --query 'logGroups[].{name:logGroupName,retentionDays:retentionInDays}'
 ```
 
-The health check. Expect `HTTP/2 200`, an `X-Request-ID` header and the body `{"status":"ok"}`:
-
-```sh
-curl -sS -i "$API_URL/health"
-```
-
 The API Gateway 404 without a Lambda invocation. First call only the unknown path and expect `0` log events, then call `/health` as a control and expect at least `1`: the control proves that the check can see an invocation. Lambda writes `START`, `END` and `REPORT` lines for every invocation, and log delivery can take some seconds:
 
 ```sh
@@ -249,6 +243,12 @@ curl -s -o /dev/null -w 'control GET /health: %{http_code}\n' "$API_URL/health"
 sleep 30
 aws logs filter-log-events --log-group-name /aws/lambda/stage-certlab-api --start-time "$START" \
   --filter-pattern '"REPORT"' --query 'length(events)'          # expect 1 or more
+```
+
+Last, the health check, after the log checks so that its invocation is not counted in them. Expect `HTTP/2 200`, an `X-Request-ID` header and the body `{"status":"ok"}`:
+
+```sh
+curl -sS -i "$API_URL/health"
 ```
 
 As an alternative, compare the `Invocations` metric of the function (`aws cloudwatch get-metric-statistics --namespace AWS/Lambda --metric-name Invocations --dimensions Name=FunctionName,Value=stage-certlab-api` over the period); it can lag by a few minutes. If the read-only profile lacks a `logs:` or `cloudwatch:` read action for these calls, record that and use the console instead.
