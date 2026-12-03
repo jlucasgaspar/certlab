@@ -2,10 +2,16 @@ import pino, { type DestinationStream, type Logger } from 'pino';
 
 const fallbackLevel = 'info';
 
-/** A level pino accepts (including `silent`); anything else, such as a typo in `LOG_LEVEL`, is ignored. */
+/**
+ * A level pino accepts, or `info`. Standard levels are case insensitive in
+ * pino (`WARN`), so the value is lowercased; `silent` is valid. Own keys only,
+ * so inherited names such as `constructor` are rejected.
+ */
 function validLevel(value: string | undefined): string {
-  return value !== undefined && (value === 'silent' || value in pino.levels.values)
-    ? value
+  const normalized = value?.toLowerCase();
+  return normalized !== undefined &&
+    (normalized === 'silent' || Object.hasOwn(pino.levels.values, normalized))
+    ? normalized
     : fallbackLevel;
 }
 
@@ -38,6 +44,7 @@ export function createLogger({ level, destination }: LoggerOptions = {}): Logger
         level: (label) => ({ level: label }),
       },
     },
-    destination ?? pino.destination(1),
+    // Synchronous: a Lambda can freeze right after the handler returns, which would lose buffered lines.
+    destination ?? pino.destination({ dest: 1, sync: true }),
   );
 }

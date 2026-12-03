@@ -8,6 +8,9 @@ describe('createLogger level', () => {
     ['silent', 'silent'],
     ['verbose', 'info'],
     ['INFO', 'info'],
+    ['WARN', 'warn'],
+    ['constructor', 'info'],
+    ['toString', 'info'],
     ['', 'info'],
     [undefined, 'info'],
   ])('maps %j to %s without throwing', (level, expected) => {
