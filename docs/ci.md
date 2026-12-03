@@ -41,7 +41,7 @@ The `main` branch is protected with these rules. They are applied in the GitHub 
 Two workflows reach AWS through GitHub OIDC. They run only by manual dispatch from `main`, in the GitHub Environment `stage`, and are not required status checks. Pull requests never run them. Details, the CI role and the phase 1.3 deploy contract are in [github-oidc-runbook.md](github-oidc-runbook.md).
 
 - `aws-oidc-smoke.yml` assumes the CI role and checks the caller identity without printing it. It has no checkout.
-- `stage-terraform.yml` plans `infra/envs/stage` and applies that same saved plan when the `apply` input is checked. The concurrency group `stage-terraform` keeps runs from overlapping.
+- `stage-terraform.yml` installs the locked dependencies and builds the Lambda zip (`pnpm --filter @certlab/api package:lambda`) before it assumes the AWS role, then plans `infra/envs/stage` and applies that same saved plan, with the zip built in the same run, when the `apply` input is checked. After an apply it masks the API URL with `add-mask`; the URL never goes to the job summary. The concurrency group `stage-terraform` keeps runs from overlapping.
 
 ## CodeRabbit
 

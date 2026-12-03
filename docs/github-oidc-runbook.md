@@ -40,7 +40,7 @@ The module rejects a subject that is not `repo:<owner>@<owner-id>/<repo>@<repo-i
 
 ## Permission boundary
 
-The inline policy grants only what Terraform needs to run `infra/envs/stage` today:
+The inline policy grants only what Terraform needs to run `infra/envs/stage` today. The bullets below are the federation and the state; the phase 1.3 statements for the API (Lambda, HTTP API, log group and the execution role) are listed in the [matrix](#phase-13-permission-matrix) and are part of the same document:
 
 - `sts:GetCallerIdentity`. STS allows it without a policy; it is listed to make the check explicit.
 - `s3:ListBucket` on the state bucket, only with `s3:prefix` equal to `envs/stage/terraform.tfstate`.
@@ -48,7 +48,7 @@ The inline policy grants only what Terraform needs to run `infra/envs/stage` tod
 - `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `envs/stage/terraform.tfstate.tflock`, the native lock file.
 - Read-only IAM actions on the role itself and on the OIDC provider (`iam:GetRole`, `iam:GetRolePolicy`, `iam:ListRolePolicies`, `iam:ListAttachedRolePolicies`, `iam:ListRoleTags`, `iam:GetOpenIDConnectProvider`, `iam:ListOpenIDConnectProviderTags`), so Terraform can import and refresh them.
 
-Until the [phase 1.3 matrix](#phase-13-permission-matrix) is applied, it grants nothing else: no access to the bootstrap state, no IAM write, and no Lambda, API Gateway, CloudWatch, CloudFront, application bucket, Route 53, ACM or SSM permission.
+Beyond the phase 1.3 matrix it grants nothing else: no access to the bootstrap state, no IAM write, no delete action on any API resource, and no CloudFront, application bucket, Route 53, ACM or SSM permission.
 
 **The role cannot change its own trust or permissions.** It has no IAM write action. A role that could rewrite its own policy could grant itself administrator access from any workflow that reaches it. So every change to the trust policy, the inline policy, the tags or the provider follows this order:
 
@@ -69,7 +69,7 @@ Each issue that introduces an AWS resource also widens this policy, in the same 
 
 ### Phase 1.3 permission matrix
 
-This is the permission contract of phase 1.3 for the API in stage. The deploy sequence, the deletion guard and the rest of the contract are in [stage-api-deploy.md](stage-api-deploy.md). The matrix names actions and ARN scopes; the JSON policy in [Console creation](#console-creation-administrator-once) is replaced by the pull request of LAB-33 that changes `infra/modules/github-oidc`, and the maintainer applies it in the console before the CI apply. Domain permissions (ACM, Route 53, API Gateway domain name and API mapping) are not part of this matrix: LAB-37 specifies and justifies them.
+This is the permission contract of phase 1.3 for the API in stage. The deploy sequence, the deletion guard and the rest of the contract are in [stage-api-deploy.md](stage-api-deploy.md). The matrix names actions and ARN scopes; the JSON policy in [Console creation](#console-creation-administrator-once) is the one rendered by `infra/modules/github-oidc` after LAB-33, and the maintainer applies it in the console before the first CI dispatch. Domain permissions (ACM, Route 53, API Gateway domain name and API mapping) are not part of this matrix: LAB-37 specifies and justifies them.
 
 Rules for every statement:
 
@@ -101,6 +101,8 @@ ARNs use `us-east-1` and the placeholder `<account-id>`.
 | Domain (ACM certificate, Route 53 zone, API Gateway domain name and API mapping) | Specified in LAB-37 | | | | Not part of this matrix. |
 
 The HTTP API permissions use HTTP verbs over path ARNs, not Lambda-style action names: `GET` reads, `POST` creates, `PUT` and `PATCH` update, `DELETE` removes. Without `apigateway:DELETE`, Terraform can create and update the HTTP API, but it cannot delete it, and it cannot remove a tag from an API Gateway resource, because the documented mapping of `UntagResource` is `apigateway:DELETE` together with `apigateway:PATCH`. Removing a tag from an HTTP API resource appears in the plan as an in-place `update`, so the deletion guard does not block it and the apply would fail with `AccessDenied`. The maintainer removes that tag in the console before the apply. `apigateway:DELETE` is not granted, not even limited to `/tags/*`. Removing a tag from the Lambda function or the log group is an in-place change, so `lambda:UntagResource` and `logs:UntagResource` are included. Removing the retention of the log group is the same case as the API Gateway tag: an in-place update that fails with `AccessDenied`, because the CI role has no `logs:DeleteRetentionPolicy`.
+
+**Rule for read actions discovered later (LAB-33).** The matrix lists the read actions the maintainer approved. The pull request of LAB-33 does not add any other read action speculatively (for example `lambda:GetFunctionRecursionConfig`). If the first plan fails with `AccessDenied` on a read, the fix is a new pull request that adds that one action, with its justification and the exact resource scope, never a wildcard; the maintainer widens the policy in the console first, then dispatches again.
 
 Before the first apply, LAB-33 checks in the pinned provider code the read actions that create and update use (for example the waiters after create), and adds any that are missing in the same pull request. Only for the refresh, a read action discovered by an `AccessDenied` is added by the pull request that finds it, with the new action and its justification, never as a wildcard. LAB-33 verifies the whole matrix in practice with the first plan and apply.
 
@@ -206,7 +208,7 @@ Trust policy:
 }
 ```
 
-Permission policy:
+Permission policy. This is the document rendered by `infra/modules/github-oidc` with the phase 1.3 statements (LAB-33); the first five statements are unchanged. The console policy must be identical, statement by statement, to what Terraform renders, or the first plan shows an update that the CI role cannot apply:
 
 ```json
 {
@@ -232,31 +234,150 @@ Permission policy:
     {
       "Sid": "ReadWriteState",
       "Effect": "Allow",
-      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject"
+      ],
       "Resource": "arn:aws:s3:::<state-bucket>/envs/stage/terraform.tfstate"
     },
     {
       "Sid": "ManageStateLock",
       "Effect": "Allow",
-      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject",
+        "s3:DeleteObject"
+      ],
       "Resource": "arn:aws:s3:::<state-bucket>/envs/stage/terraform.tfstate.tflock"
     },
     {
       "Sid": "ReadOwnFederation",
       "Effect": "Allow",
       "Action": [
-        "iam:GetRole",
-        "iam:GetRolePolicy",
-        "iam:ListRolePolicies",
-        "iam:ListAttachedRolePolicies",
         "iam:ListRoleTags",
-        "iam:GetOpenIDConnectProvider",
-        "iam:ListOpenIDConnectProviderTags"
+        "iam:ListRolePolicies",
+        "iam:ListOpenIDConnectProviderTags",
+        "iam:ListAttachedRolePolicies",
+        "iam:GetRolePolicy",
+        "iam:GetRole",
+        "iam:GetOpenIDConnectProvider"
       ],
       "Resource": [
         "arn:aws:iam::<account-id>:role/stage-certlab-ci-deploy",
         "arn:aws:iam::<account-id>:oidc-provider/token.actions.githubusercontent.com"
       ]
+    },
+    {
+      "Sid": "ReadExecutionRole",
+      "Effect": "Allow",
+      "Action": [
+        "iam:ListRoleTags",
+        "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies",
+        "iam:GetRolePolicy",
+        "iam:GetRole"
+      ],
+      "Resource": "arn:aws:iam::<account-id>:role/stage-certlab-api"
+    },
+    {
+      "Sid": "PassExecutionRoleToLambda",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::<account-id>:role/stage-certlab-api",
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": "lambda.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "ManageApiLogGroup",
+      "Effect": "Allow",
+      "Action": [
+        "logs:UntagResource",
+        "logs:TagResource",
+        "logs:PutRetentionPolicy",
+        "logs:ListTagsForResource",
+        "logs:CreateLogGroup"
+      ],
+      "Resource": [
+        "arn:aws:logs:us-east-1:<account-id>:log-group:/aws/lambda/stage-certlab-api:*",
+        "arn:aws:logs:us-east-1:<account-id>:log-group:/aws/lambda/stage-certlab-api"
+      ]
+    },
+    {
+      "Sid": "DescribeLogGroups",
+      "Effect": "Allow",
+      "Action": "logs:DescribeLogGroups",
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadApiFunction",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:ListVersionsByFunction",
+        "lambda:ListTags",
+        "lambda:GetPolicy",
+        "lambda:GetFunctionConfiguration",
+        "lambda:GetFunctionCodeSigningConfig",
+        "lambda:GetFunction"
+      ],
+      "Resource": "arn:aws:lambda:us-east-1:<account-id>:function:stage-certlab-api"
+    },
+    {
+      "Sid": "WriteApiFunction",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:UpdateFunctionConfiguration",
+        "lambda:UpdateFunctionCode",
+        "lambda:UntagResource",
+        "lambda:TagResource",
+        "lambda:CreateFunction"
+      ],
+      "Resource": "arn:aws:lambda:us-east-1:<account-id>:function:stage-certlab-api"
+    },
+    {
+      "Sid": "GrantApiGatewayInvoke",
+      "Effect": "Allow",
+      "Action": "lambda:AddPermission",
+      "Resource": "arn:aws:lambda:us-east-1:<account-id>:function:stage-certlab-api",
+      "Condition": {
+        "StringEquals": {
+          "lambda:Principal": "apigateway.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "ReadHttpApi",
+      "Effect": "Allow",
+      "Action": "apigateway:GET",
+      "Resource": [
+        "arn:aws:apigateway:us-east-1::/apis/*",
+        "arn:aws:apigateway:us-east-1::/apis"
+      ]
+    },
+    {
+      "Sid": "WriteHttpApi",
+      "Effect": "Allow",
+      "Action": [
+        "apigateway:PUT",
+        "apigateway:POST",
+        "apigateway:PATCH"
+      ],
+      "Resource": [
+        "arn:aws:apigateway:us-east-1::/apis/*",
+        "arn:aws:apigateway:us-east-1::/apis"
+      ]
+    },
+    {
+      "Sid": "TagHttpApi",
+      "Effect": "Allow",
+      "Action": [
+        "apigateway:PUT",
+        "apigateway:POST",
+        "apigateway:GET"
+      ],
+      "Resource": "arn:aws:apigateway:us-east-1::/tags/*"
     }
   ]
 }
