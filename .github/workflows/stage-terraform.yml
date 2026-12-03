@@ -65,12 +65,25 @@ jobs:
         run: terraform init -no-color -lockfile=readonly -backend-config="bucket=${TF_VAR_state_bucket_name}"
       - name: Terraform plan
         working-directory: infra/envs/stage
-        run: terraform plan -no-color -out=tfplan
+        # The output goes through the redaction filter, so the HTTP API id never reaches the log, even
+        # on the first apply, when the mask step above cannot know it yet. pipefail keeps the exit
+        # status of Terraform and fails the step if the filter fails.
+        shell: bash
+        run: ${GITHUB_WORKSPACE}/scripts/run-redacted.sh "${RUNNER_TEMP}/terraform.log" terraform plan -no-color -out=tfplan
       - name: Terraform apply
         if: inputs.apply
         working-directory: infra/envs/stage
         # Applies exactly the plan shown in the previous step. The plan file never leaves the runner.
-        run: terraform apply -no-color tfplan
+        # Redacted like the plan, also when the apply fails.
+        shell: bash
+        run: ${GITHUB_WORKSPACE}/scripts/run-redacted.sh "${RUNNER_TEMP}/terraform.log" terraform apply -no-color tfplan
+      - name: Check the log redaction
+        # Fails if the id or an execute-api host name is still in the redacted log. Runs after a
+        # failed apply as well. If it fails, delete the logs of the run (docs/stage-api-deploy.md).
+        if: always() && !cancelled()
+        env:
+          AWS_DEFAULT_REGION: ${{ vars.AWS_REGION }}
+        run: scripts/check-terraform-log-redaction.sh stage-certlab-api "${AWS_DEFAULT_REGION}" "${RUNNER_TEMP}/terraform.log"
       - name: Mask the API URL
         if: inputs.apply
         working-directory: infra/envs/stage

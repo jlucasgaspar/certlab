@@ -108,6 +108,7 @@ jobs:
       - uses: ./.github/actions/setup-terraform
       - run: scripts/validate-terraform.sh
       - run: scripts/test-mask-stage-api.sh
+      - run: scripts/test-redact-terraform-output.sh
 
   audit:
     name: Dependency audit
