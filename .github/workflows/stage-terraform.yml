@@ -1,7 +1,8 @@
 name: Stage Terraform
 
-# Plans infra/envs/stage and, when asked, applies that same saved plan.
+# Builds the Lambda zip, plans infra/envs/stage and, when asked, applies that same saved plan.
 # Manual only, from main, in the `stage` environment, one run at a time.
+# The zip and the plan file stay on the runner. Neither is uploaded as an artifact.
 # Phase 1.3 replaces the manual trigger with a push to main (see docs/github-oidc-runbook.md).
 on:
   workflow_dispatch:
@@ -27,9 +28,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    defaults:
-      run:
-        working-directory: infra/envs/stage
     env:
       TF_IN_AUTOMATION: 'true'
       TF_INPUT: 'false'
@@ -39,7 +37,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup
       - uses: ./.github/actions/setup-terraform
+      - name: Build the Lambda zip
+        # Before the plan, so the plan hashes the zip that the apply uploads. Deterministic: the same
+        # commit yields the same zip, so a run without a code change plans no change for the function.
+        run: pnpm --filter @certlab/api package:lambda
       - name: Assume the CI role
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
@@ -50,10 +53,21 @@ jobs:
           role-session-name: github-${{ github.run_id }}-${{ github.run_attempt }}
           role-duration-seconds: 3600
       - name: Terraform init
+        working-directory: infra/envs/stage
         run: terraform init -no-color -lockfile=readonly -backend-config="bucket=${TF_VAR_state_bucket_name}"
       - name: Terraform plan
+        working-directory: infra/envs/stage
         run: terraform plan -no-color -out=tfplan
       - name: Terraform apply
         if: inputs.apply
+        working-directory: infra/envs/stage
         # Applies exactly the plan shown in the previous step. The plan file never leaves the runner.
         run: terraform apply -no-color tfplan
+      - name: Mask the API URL
+        if: inputs.apply
+        working-directory: infra/envs/stage
+        # The URL comes from the Terraform output, the single source (docs/stage-api-deploy.md).
+        # It is masked before any later step can use it and is never written to the job summary.
+        run: |
+          api_url="$(terraform output -raw api_url)"
+          echo "::add-mask::${api_url}"
