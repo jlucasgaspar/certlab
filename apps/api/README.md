@@ -12,7 +12,7 @@ From the repository root, after `pnpm install --frozen-lockfile`:
 pnpm --filter @certlab/api dev
 ```
 
-The server listens on `http://localhost:3000` and restarts on changes. Set `PORT` to use another port.
+The server listens on `http://localhost:3000` and restarts on changes. Set `PORT` to use another port. If the port is taken, startup fails with the `EADDRINUSE` error instead of hanging.
 
 ## `GET /health`
 
@@ -29,6 +29,10 @@ content-type: application/json
 {"status":"ok"}
 ```
 
+## Request id
+
+Every response, including errors and 404s, carries an `X-Request-Id` header. A valid incoming `X-Request-Id` (up to 255 characters of letters, digits, `-`, `_` and `=`) is kept; otherwise the API generates a UUID. The middleware is Hono's `hono/request-id`, registered in `src/app.ts`, so Node and Lambda behave the same.
+
 ## Errors
 
 Every error produced by the application uses one envelope, defined in `@certlab/contracts/errors`:
@@ -39,7 +43,7 @@ Every error produced by the application uses one envelope, defined in `@certlab/
 
 - A path that matches no route answers `404` through the Hono not-found handler.
 - `code` is stable and the same in every language. Clients branch on `code`, never on `message`.
-- `message` follows the `Accept-Language` request header (`en` or `pt-BR`) and `Content-Language` states the language delivered. A missing header, or one without a supported language, falls back to `en`.
+- `message` follows the `Accept-Language` request header (`en` or `pt-BR`) and `Content-Language` states the language delivered. A missing header, or one without a supported language, falls back to `en`. The wildcard `*` selects `en` unless an explicit supported language has a higher quality.
 
 ```sh
 curl -i -H 'Accept-Language: pt-BR' http://localhost:3000/does-not-exist
