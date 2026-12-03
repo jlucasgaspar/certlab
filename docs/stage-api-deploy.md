@@ -1,6 +1,6 @@
 # Stage API deploy contract (phase 1.3)
 
-This is the single source of the contract for the first deployment of the API to stage: how it is built, provisioned, operated and recovered, and who does what. It records the decisions approved on 2026-12-03 (LAB-30). It is documentation only: the Terraform code, the build script, the workflows and the API belong to the issues listed in [Issue map](#issue-map).
+This is the single source of the contract for the first deployment of the API to stage: how it is built, provisioned, operated and recovered, and who does what. It records the decisions of the maintainer of 2026-12-03 (LAB-30), including three taken on the issue itself: the reviewed versus applied plan, the first apply without the automatic deletion guard, and the `"forget"` rule. It is documentation only: the Terraform code, the build script, the workflows and the API belong to the issues listed in [Issue map](#issue-map).
 
 Related pages: the CI identity, its trust policy and the IAM permission matrix are in [github-oidc-runbook.md](github-oidc-runbook.md#expanding-the-permissions); the pull request checks are in [ci.md](ci.md); naming, tags and private identifiers are in [stage-bootstrap.md](stage-bootstrap.md); the decisions behind this page are [ADR-0003](adr/0003-backend-typescript-hono.md) and [ADR-0006](adr/0006-infrastructure-aws-terraform.md).
 
@@ -15,7 +15,7 @@ The repository is public. This page uses placeholders such as `<account-id>` and
 | Artifact | One ESM bundle and a deterministic zip, referenced by Terraform with `filename` and `source_code_hash`. No `archive` provider, artifact bucket or `update-function-code`. |
 | Rollback | `git revert` on `main`, then the pipeline deploys again. No published versions or aliases in 1.3. |
 | Execution role | `stage-certlab-api`, created by the maintainer in the console, adopted by Terraform with `import`. CI only reads it and passes it. |
-| Deletion | The CI role has no delete action. A plan with `delete` is blocked before any apply, also on manual dispatch. |
+| Deletion | The CI role has no delete action. From LAB-34 on, a plan with `delete` is blocked before any apply, also on manual dispatch. The first deploy, in LAB-33, is the accepted exception: the maintainer checks `0 to destroy`. |
 | Logs | Log group `/aws/lambda/stage-certlab-api` created by Terraform before the function, 7-day retention. Lambda log format `Text`, with pino writing JSON to stdout. |
 | Throttling | Rate 5 requests/s and burst 10 on the `$default` stage. No reserved concurrency. |
 | Routes | Only `GET /health`. No catch-all `$default` route. |
@@ -60,7 +60,7 @@ LAB-33 verifies this in practice: Terraform must accept `nodejs26.x` (the pinned
 
 The Lambda execution role is a console-created resource that Terraform adopts, following the same pattern as the OIDC federation in [github-oidc-runbook.md](github-oidc-runbook.md#console-creation-administrator-once).
 
-- The maintainer creates `stage-certlab-api` in the console, as `admin` on `certlab-stage`, with the exact values of the Terraform code: name `stage-certlab-api`, path `/`, trusted service `lambda.amazonaws.com`, a description stated by the code, the four standard tags (`project`, `environment`, `managed-by`, `owner`) from [stage-bootstrap.md](stage-bootstrap.md#naming-and-tags) and one inline policy named `stage-certlab-api`, no managed policy. The description and the four tags belong to the role only: an inline policy has neither.
+- The maintainer creates `stage-certlab-api` in the console, as `admin` on `certlab-stage`, with the exact values of the Terraform code: name `stage-certlab-api`, path `/`, trusted service `lambda.amazonaws.com`, a description stated by the code, the four standard tags (`project`, `environment`, `managed-by`, `owner`) from [stage-bootstrap.md](stage-bootstrap.md#naming-and-tags) with `managed-by = terraform`, exactly as for the federation, because Terraform adopts the role and its `default_tags` apply that value (a different value would show as a tag update in step 4 that the CI role cannot apply), and one inline policy named `stage-certlab-api`, no managed policy. The description and the four tags belong to the role only: an inline policy has neither.
 - The inline policy allows only `logs:CreateLogStream` and `logs:PutLogEvents` on the log group of the function (see the [matrix](github-oidc-runbook.md#phase-13-permission-matrix)). It has no `logs:CreateLogGroup`, so Lambda cannot create a log group without retention.
 - Terraform declares the role and its inline policy and adopts them with `import` blocks, so the first plan shows two imports: the role (`stage-certlab-api`) and the inline policy (import ID `stage-certlab-api:stage-certlab-api`).
 - CI receives read access to that role and `iam:PassRole` on its exact ARN, with `iam:PassedToService = lambda.amazonaws.com`. CI does not create IAM roles, and every change to the execution policy goes first through the console, exactly like the CI role itself.
@@ -72,7 +72,7 @@ The Lambda execution role is a console-created resource that Terraform adopts, f
 - Mechanism: after `terraform plan -out=tfplan`, the workflow runs `terraform show -json tfplan` and fails if any `resource_changes[].change.actions` contains `"delete"`. This covers `["delete"]`, `["delete","create"]` and `["create","delete"]`, so replacements are blocked too.
 - The guard runs before `terraform apply`, on the push to `main` and on manual dispatch.
 - `"forget"` (a `removed` block with `destroy = false`, as in the [rollback and removal](github-oidc-runbook.md#rollback-and-removal) procedure) is accepted only on manual dispatch with a reviewed plan.
-- LAB-34 implements the guard and documents the flow in which the maintainer deletes the resource in the console and the next plan creates it again. Until the guard exists, the first deploy relies on the maintainer reading `0 to destroy` in the plan and on the CI role having no delete action (see [First deploy sequence](#first-deploy-sequence)).
+- LAB-34 implements the guard and documents the flow in which the maintainer deletes the resource in the console and the next plan creates it again. The guard applies from LAB-34 on. The first deploy, in LAB-33, is an exception accepted by the maintainer on 2026-12-03: it has no automatic guard, and relies on the maintainer reading `0 to destroy` in the plan and on the CI role having no delete action (see [First deploy sequence](#first-deploy-sequence)).
 
 ## Logs, throttling and routes
 
@@ -110,21 +110,21 @@ Cookies in phase 1.4 need the API and the future web UI of stage to share the sa
 The maintainer runs these steps in order, after the pull request of LAB-33 is merged. The workflow is `Stage Terraform`, by dispatch from `main`.
 
 1. **Merge** the pull request of LAB-33 (Terraform for the function, log group, HTTP API and permissions, the build script and the widened CI policy in code).
-2. **Create the execution role in the console** with the exact values of the code: name, path `/`, description, trust policy and the four tags on the role, and the inline policy `stage-certlab-api` (which has no description or tags).
+2. **Create the execution role in the console** with the exact values of the code: name, path `/`, description, trust policy and the four tags on the role (with `managed-by = terraform`), and the inline policy `stage-certlab-api` (which has no description or tags).
 3. **Apply the widened CI inline policy in the console**, the same document as in the merged code.
 4. **Dispatch without apply** and review the plan. Expected: two imports (the execution role and its inline policy); only creations for the log group, the function, the HTTP API, the integration, the route, the stage and the Lambda permission; no change to the federation resources; `0 to destroy`. Anything else means the console and the code differ: do not apply. Also read every `update` in the plan: removing a tag from an API Gateway resource appears as an in-place update, not as a delete (see [Failure, drift and rollback limits](#failure-drift-and-rollback-limits)).
 5. **Dispatch with apply.** The apply uses the plan generated by that same run, never a plan from a previous run.
 6. **Check `GET /health`** (the smoke test reads the URL from the output; see [Stage URL](#stage-url-before-and-after-the-domain)).
 7. **Dispatch without apply again.** Expected: no changes and no imports. Record in the issue only the date, the run status and that the plan matched.
 
-**Reviewed plan versus applied plan (decision).** A single dispatch plans and applies in one job, so there is no pause between them. The maintainer therefore does not review the plan of the apply run before it applies. The contract is:
+**Reviewed plan versus applied plan.** Decided by the maintainer on 2026-12-03, with no change to the pipeline and no approval pause. A single dispatch plans and applies in one job, so there is no pause between them. The maintainer therefore does not review the plan of the apply run before it applies. The contract is:
 
 - the maintainer reviews the plan of step 4 in full;
 - between steps 4 and 5, nothing is merged to `main`, so the apply run builds the same commit and the same artifact;
 - after step 5, the maintainer checks that the plan printed by the apply run matches the one reviewed in step 4 (same commit, same list of resources and actions, still `0 to destroy`);
 - the plan of step 7 with no changes proves the state converged.
 
-The residual risk is a divergence between the two plans that is only noticed after the apply. It is bounded by the facts that the CI role has no delete action, so a destroy cannot execute, and that the environment runs only from `main`. This matches the rule already recorded in the runbook: the apply plan must match the one reviewed. If the maintainer prefers to review the apply plan before applying, a plan-then-approve pause belongs to the pipeline of LAB-34.
+The residual risk is a divergence between the two plans that is only noticed after the apply. It is bounded by the facts that the CI role has no delete action, so a destroy cannot execute, and that the environment runs only from `main`. This matches the rule already recorded in the runbook: the apply plan must match the one reviewed.
 
 After the first deploy, a push to `main` runs the pipeline in [Rules preserved](#rules-preserved-from-the-existing-pipeline) with the guard of LAB-34 instead of a manual review.
 
@@ -132,7 +132,9 @@ After the first deploy, a push to `main` runs the pipeline in [Rules preserved](
 
 - **Failure in the middle of an apply.** A resource that Terraform created but could not finish is left `tainted` in the state, and the next plan proposes a replacement. The deletion guard blocks it and the CI role could not execute it. The way out is that the maintainer deletes the resource in the console, and the next plan creates it again.
 - **Revert of a change that forces replacement.** The same applies to a `git revert` that would make Terraform replace a resource: the guard blocks it. Rollback by `git revert` works only for in-place changes (code, memory, timeout, throttling, tags). For a change that forces replacement, delete in the console first and plan again.
-- **Tag removal on API Gateway.** Removing a tag from an API Gateway resource appears in the plan as an in-place update (`["update"]`), not as a delete, so the deletion guard does not catch it. The apply would fail with `AccessDenied`, because the CI role has no `apigateway:DELETE`, and that permission is not granted, not even limited to `/tags/*`. When a plan removes a tag from an API Gateway resource, the maintainer removes that tag in the console before the apply, and the next plan shows no change for it. A plan that proposes an update to the federation resources or to the execution role means the console and the code differ. Do not apply it. Fix one of them and plan again. The CI role has no permission to correct them.
+- **Removing a setting that needs a delete action.** The CI role has no `logs:DeleteRetentionPolicy`, so removing the retention of the log group would be an in-place update that fails with `AccessDenied`, the same case as the tag below. The guard does not catch it either.
+- **Tag removal on API Gateway.** Removing a tag from an API Gateway resource appears in the plan as an in-place update (`["update"]`), not as a delete, so the deletion guard does not catch it. The apply would fail with `AccessDenied`, because the CI role has no `apigateway:DELETE`, and that permission is not granted, not even limited to `/tags/*`. When a plan removes a tag from an API Gateway resource, the maintainer removes that tag in the console before the apply, and the next plan shows no change for it.
+- **Drift.** A plan that proposes an update to the federation resources or to the execution role means the console and the code differ. Do not apply it. Fix one of them and plan again. The CI role has no permission to correct them.
 - **State lock.** A run that dies leaves the native lock file; the concurrency group and the S3 lock prevent overlap, and a stuck lock is handled as described in the Recovery section of [infra/README.md](../infra/README.md#recovery).
 
 ## HTTP contract
