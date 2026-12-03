@@ -8,7 +8,8 @@
 # quote an API Gateway URL. This filter is narrow on purpose, and it changes nothing else:
 #
 #   1. It learns the id from "aws_apigatewayv2_api.<name>: ... [id=<id>]" lines (creation and
-#      refresh) and replaces that id everywhere in every later line.
+#      refresh), and from provider errors such as "reading API Gateway v2 API (<id>): ...", and
+#      replaces that id everywhere, starting on the line where it is learned.
 #   2. It replaces the id in any execute-api host name (<id>.execute-api.<region>.amazonaws.com),
 #      in any execute-api ARN (arn:aws:execute-api:<region>:<account>:<id>/...), in API Gateway
 #      paths (/apis/<id>) and in `api_id = "..."` attributes, even before an id was learned.
@@ -33,6 +34,17 @@ function redact_arns(line,    out, seg, parts, n) {
 {
   line = $0
 
+  # A provider error can quote the id before any "[id=...]" line was printed, for example when
+  # CreateApi succeeds and the read right after fails: "API Gateway v2 API (<id>)", "Stage (<id>/...)".
+  if (match(line, /API Gateway v2 (API|Stage|Route|Integration)[^(]*\([a-z0-9]+[\/)]/)) {
+    seg = substr(line, RSTART, RLENGTH)
+    sub(/^.*\(/, "", seg)
+    sub(/[\/)]$/, "", seg)
+    if (length(seg) >= 8 && length(seg) <= 12) {
+      learned[seg] = 1
+    }
+  }
+
   # Learn the id before redacting, so the line that announces it is redacted too.
   if (match(line, /aws_apigatewayv2_api\.[A-Za-z0-9_-]+: .*\[id=[a-z0-9]+\]/)) {
     seg = substr(line, RSTART, RLENGTH)
@@ -45,6 +57,8 @@ function redact_arns(line,    out, seg, parts, n) {
   gsub(/[a-z0-9]+\.execute-api\./, "***.execute-api.", line)
   gsub(/\/apis\/[a-z0-9]+/, "/apis/***", line)
   gsub(/api_id[ ]*=[ ]*"[^"]*"/, "api_id = \"***\"", line)
+  # A replacement diff shows both values: api_id = "old" -> "new".
+  gsub(/api_id = "\*\*\*" -> "[^"]*"/, "api_id = \"***\" -> \"***\"", line)
   for (id in learned) {
     gsub(id, "***", line)
   }

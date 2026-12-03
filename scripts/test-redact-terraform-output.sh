@@ -102,6 +102,30 @@ grep -Fq 'auto_deploy = true -> false' <<<"$out" || fail 'later plan: the diff c
 grep -Fq 'api_id = "***"' <<<"$out" || fail 'later plan: api_id was not redacted'
 grep -Fq 'https://***.execute-api.us-east-1.amazonaws.com/' <<<"$out" || fail 'later plan: the host was not redacted'
 
+# 3b. A provider error quotes the id before any [id=...] line, and a replacement diff shows two api_id
+#     values (the old and the new one).
+early_error="$(cat <<SAMPLE
+│ Error: reading API Gateway v2 API ($id): operation error ApiGatewayV2: GetApi, https response error StatusCode: 403, RequestID: 11111111-2222-3333-4444-555555555555, api error AccessDeniedException
+│ Error: reading API Gateway v2 Stage ($id/\$default): operation error ApiGatewayV2: GetStage, https response error StatusCode: 403
+│ Error: reading API Gateway v2 Route (p4q5r6s): later line that repeats $id in a log
+SAMPLE
+)"
+out="$(printf '%s\n' "$early_error" | scripts/redact-terraform-output.sh)"
+assert_no_id "$out" 'early error'
+grep -Fq 'reading API Gateway v2 API (***): operation error' <<<"$out" || fail 'early error: the API line was not redacted as expected'
+grep -Fq 'AccessDeniedException' <<<"$out" || fail 'early error: the error text changed'
+
+replace_diff="$(cat <<SAMPLE
+  ~ api_id      = "$id" -> "zzz999yyy8" # forces replacement
+  ~ api_id = "zzz999yyy8" -> "$id"
+SAMPLE
+)"
+out="$(printf '%s\n' "$replace_diff" | scripts/redact-terraform-output.sh)"
+assert_no_id "$out" 'replacement diff'
+grep -Fq 'zzz999yyy8' <<<"$out" && fail 'replacement diff: the new value was not redacted'
+[[ "$(grep -c 'api_id = "\*\*\*" -> "\*\*\*"' <<<"$out")" -eq 2 ]] || fail 'replacement diff: both values must be redacted'
+grep -Fq '# forces replacement' <<<"$out" || fail 'replacement diff: the trailing comment changed'
+
 # 4. Output without an id is unchanged, byte for byte.
 plain=$'Terraform has been successfully initialized!\nNo changes. Your infrastructure matches the configuration.'
 out="$(printf '%s\n' "$plain" | scripts/redact-terraform-output.sh)"
