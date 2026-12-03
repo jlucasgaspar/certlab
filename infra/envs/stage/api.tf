@@ -1,8 +1,19 @@
 # The stage API: a Lambda function behind an HTTP API (API Gateway v2) with a single route.
 # The contract is in docs/stage-api-deploy.md and the IAM matrix in docs/github-oidc-runbook.md.
 
+data "aws_caller_identity" "current" {}
+
+data "aws_partition" "current" {}
+
+data "aws_region" "current" {}
+
 locals {
   api_name = "stage-certlab-api"
+
+  # Built from names, not from aws_cloudwatch_log_group.api.arn. The execution role policy is
+  # imported, and CI cannot update it, so it must be known at the first plan, when the log group
+  # does not exist yet. infra/envs/stage/tests/imports-known.tftest.hcl guards this.
+  api_log_group_arn = "arn:${data.aws_partition.current.partition}:logs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/${local.api_name}"
 
   # Built by `pnpm --filter @certlab/api package:lambda` in the same workflow run, before the plan.
   # The zip is never committed. The path and its hash are not read when the configuration is only
@@ -45,7 +56,7 @@ data "aws_iam_policy_document" "api_execution" {
     sid       = "WriteFunctionLogs"
     effect    = "Allow"
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-    resources = ["${aws_cloudwatch_log_group.api.arn}:*"]
+    resources = ["${local.api_log_group_arn}:*"]
   }
 }
 
