@@ -9,7 +9,7 @@ Certlab is a gamified, mobile-first learning platform for technical certificatio
 ```text
 certlab/
 ├── apps/
-│   ├── api/          Hono API (placeholder)
+│   ├── api/          Hono API (see apps/api/README.md)
 │   └── web/          Vite + React SPA (placeholder)
 ├── packages/
 │   ├── contracts/    zod schemas shared by API and clients
