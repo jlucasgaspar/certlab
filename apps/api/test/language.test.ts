@@ -18,6 +18,9 @@ describe('negotiateLanguage', () => {
     ['en;q=0.5,pt-BR;q=0.8', 'pt-BR'],
     ['fr,de;q=0.8', 'en'],
     ['*', 'en'],
+    ['*;q=1,pt-BR;q=0.5', 'en'],
+    ['pt-BR,*;q=0.5', 'pt-BR'],
+    ['*;q=0.5,pt-BR;q=0.8', 'pt-BR'],
     ['pt-BR;q=0,en', 'en'],
     ['pt-BR;q=oops', 'en'],
   ] as const)('maps %j to %s', (header, expected) => {

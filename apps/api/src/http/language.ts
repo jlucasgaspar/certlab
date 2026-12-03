@@ -44,13 +44,15 @@ function matchRange(tag: string): SupportedLanguage | undefined {
  * Picks the response language from an `Accept-Language` header value
  * (RFC 9110). Matching is by primary subtag, so `en-US` selects `en` and
  * `pt` or `pt-PT` select `pt-BR`. A missing header, or one without a
- * supported language, selects the fallback `en`. The wildcard `*` also
- * selects the fallback.
+ * supported language, selects the fallback `en`. The wildcard `*` selects
+ * the fallback unless an explicit supported language has a higher quality.
  */
 export function negotiateLanguage(acceptLanguage: string | null | undefined): SupportedLanguage {
   if (acceptLanguage === null || acceptLanguage === undefined) return fallbackLanguage;
 
   for (const range of parseAcceptLanguage(acceptLanguage)) {
+    // A wildcard that outranks every explicit language means "any": use the fallback.
+    if (range.tag === '*') return fallbackLanguage;
     const match = matchRange(range.tag);
     if (match !== undefined) return match;
   }
