@@ -52,6 +52,14 @@ jobs:
           mask-aws-account-id: true
           role-session-name: github-${{ github.run_id }}-${{ github.run_attempt }}
           role-duration-seconds: 3600
+      - name: Mask the API id
+        # Terraform prints the HTTP API id ("[id=...]") and the default URL is derived from it. The
+        # script looks the API up by name (read-only) and masks the id and the URL before any
+        # Terraform step runs. It prints nothing else and succeeds when the API does not exist yet.
+        # The very first apply still prints the new id once. See docs/stage-api-deploy.md.
+        env:
+          AWS_DEFAULT_REGION: ${{ vars.AWS_REGION }}
+        run: scripts/mask-stage-api.sh stage-certlab-api "${AWS_DEFAULT_REGION}"
       - name: Terraform init
         working-directory: infra/envs/stage
         run: terraform init -no-color -lockfile=readonly -backend-config="bucket=${TF_VAR_state_bucket_name}"
