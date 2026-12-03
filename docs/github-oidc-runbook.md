@@ -48,7 +48,7 @@ The inline policy grants only what Terraform needs to run `infra/envs/stage` tod
 - `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `envs/stage/terraform.tfstate.tflock`, the native lock file.
 - Read-only IAM actions on the role itself and on the OIDC provider (`iam:GetRole`, `iam:GetRolePolicy`, `iam:ListRolePolicies`, `iam:ListAttachedRolePolicies`, `iam:ListRoleTags`, `iam:GetOpenIDConnectProvider`, `iam:ListOpenIDConnectProviderTags`), so Terraform can import and refresh them.
 
-It grants nothing else: no access to the bootstrap state, no IAM write, and no Lambda, API Gateway, CloudWatch, CloudFront, application bucket, Route 53, ACM or SSM permission.
+Until the [phase 1.3 matrix](#phase-13-permission-matrix) is applied, it grants nothing else: no access to the bootstrap state, no IAM write, and no Lambda, API Gateway, CloudWatch, CloudFront, application bucket, Route 53, ACM or SSM permission.
 
 **The role cannot change its own trust or permissions.** It has no IAM write action. A role that could rewrite its own policy could grant itself administrator access from any workflow that reaches it. So every change to the trust policy, the inline policy, the tags or the provider follows this order:
 
@@ -64,8 +64,91 @@ Each issue that introduces an AWS resource also widens this policy, in the same 
 
 - Name exact resource ARNs or name prefixes such as `stage-certlab-*`. `"Resource": "*"` needs a written justification in the pull request, for actions that do not support resource-level permissions.
 - Use one statement per purpose, with a `Sid` that names it.
-- When CI must create IAM roles for workloads (for example a Lambda execution role), the issue that needs it decides how to bound it, for example a permissions boundary that every created role must carry, and `iam:PassRole` limited to those roles. Until that decision exists, CI creates no IAM role.
+- CI creates no IAM role. A workload role, such as the Lambda execution role of phase 1.3, is created by the administrator in the console and adopted by Terraform. CI only reads it and receives `iam:PassRole` limited to its exact ARN and to the target service.
 - Production gets its own role and its own decision in phase 3. This role never reaches `certlab-prod`.
+
+### Phase 1.3 permission matrix
+
+This is the permission contract of phase 1.3 for the API in stage. The deploy sequence, the deletion guard and the rest of the contract are in [stage-api-deploy.md](stage-api-deploy.md). The matrix names actions and ARN scopes; the JSON policy in [Console creation](#console-creation-administrator-once) is replaced by the pull request of LAB-33 that changes `infra/modules/github-oidc`, and the maintainer applies it in the console before the CI apply. Domain permissions (ACM, Route 53, API Gateway domain name and API mapping) are not part of this matrix: LAB-37 specifies and justifies them.
+
+Rules for every statement:
+
+- **No delete actions.** The CI role has no `lambda:DeleteFunction`, `lambda:RemovePermission`, `logs:DeleteLogGroup`, `logs:DeleteRetentionPolicy`, `apigateway:DELETE` or any other delete action for these resources, including sub-resources such as the invoke permission. The one delete action it keeps is `s3:DeleteObject` on the state lock file, which Terraform needs to release the lock. From LAB-34 on, plans with `delete` are blocked before the apply ([deletion guard](stage-api-deploy.md#deletion-guard)). The first deploy, in LAB-33, is the exception accepted by the maintainer on 2026-12-03: the maintainer checks `0 to destroy` and the CI role has no delete action.
+- **Read and write.** Each resource lists the read actions that the Terraform refresh uses, not only the write actions.
+- **One statement per purpose**, each with a `Sid`.
+- **`iam:PassRole`** only on the exact ARN of `stage-certlab-api`, with `iam:PassedToService` equal to `lambda.amazonaws.com`. `lambda:CreateFunction` with tags also needs `lambda:TagResource`.
+- **No wildcards** other than the two justified below.
+
+#### Resources and statements
+
+ARNs use `us-east-1` and the placeholder `<account-id>`.
+
+| Resource | Who applies | `Sid` | Read actions | Write actions | Resource and conditions |
+|---|---|---|---|---|---|
+| CI role and OIDC provider (existing) | Console (maintainer) | `ReadCallerIdentity`, `ListStateKey`, `ReadWriteState`, `ManageStateLock`, `ReadOwnFederation` | As in [Permission boundary](#permission-boundary) | As in [Permission boundary](#permission-boundary) | Unchanged. |
+| CI role inline policy (this matrix) | Console (maintainer) | All statements below | | | The CI role cannot change its own policy. |
+| Execution role `stage-certlab-api` | Console (maintainer) creates it; Terraform adopts it with `import` | `ReadExecutionRole` | `iam:GetRole`, `iam:GetRolePolicy`, `iam:ListRolePolicies`, `iam:ListAttachedRolePolicies`, `iam:ListRoleTags` | None | `arn:aws:iam::<account-id>:role/stage-certlab-api`. |
+| Pass the execution role to Lambda | CI through Terraform | `PassExecutionRoleToLambda` | None | `iam:PassRole` | `arn:aws:iam::<account-id>:role/stage-certlab-api`, condition `StringEquals` `iam:PassedToService` = `lambda.amazonaws.com`. |
+| Execution role inline policy `stage-certlab-api` (import ID `stage-certlab-api:stage-certlab-api`; no description or tags, those belong to the role) | Console (maintainer) | `WriteFunctionLogs` (in the execution role) | None | `logs:CreateLogStream`, `logs:PutLogEvents` | `arn:aws:logs:us-east-1:<account-id>:log-group:/aws/lambda/stage-certlab-api:*`. No `logs:CreateLogGroup`. |
+| Log group `/aws/lambda/stage-certlab-api` | CI through Terraform | `ManageApiLogGroup` | `logs:ListTagsForResource` | `logs:CreateLogGroup`, `logs:PutRetentionPolicy`, `logs:TagResource`, `logs:UntagResource` | `arn:aws:logs:us-east-1:<account-id>:log-group:/aws/lambda/stage-certlab-api` and the same ARN with `:*`. |
+| Log group lookup | CI through Terraform | `DescribeLogGroups` | `logs:DescribeLogGroups` | None | `Resource: "*"`, see the [justification](#wildcard-and-path-scope-justification). |
+| Lambda function `stage-certlab-api` | CI through Terraform | `ReadApiFunction` | `lambda:GetFunction`, `lambda:GetFunctionConfiguration`, `lambda:GetFunctionCodeSigningConfig`, `lambda:ListVersionsByFunction`, `lambda:GetPolicy`, `lambda:ListTags` | None | `arn:aws:lambda:us-east-1:<account-id>:function:stage-certlab-api`. |
+| Lambda function `stage-certlab-api` | CI through Terraform | `WriteApiFunction` | None | `lambda:CreateFunction`, `lambda:UpdateFunctionCode`, `lambda:UpdateFunctionConfiguration`, `lambda:TagResource`, `lambda:UntagResource` | Same function ARN. |
+| Lambda invoke permission (`aws_lambda_permission`) | CI through Terraform | `GrantApiGatewayInvoke` | `lambda:GetPolicy` (in `ReadApiFunction`) | `lambda:AddPermission` | Same function ARN, condition `StringEquals` `lambda:Principal` = `apigateway.amazonaws.com`. The `source_arn` in the Terraform resource limits invocation to the route `GET /health`; IAM cannot enforce that value. |
+| HTTP API, integration, route, stage, `$default` stage settings | CI through Terraform | `ReadHttpApi` | `apigateway:GET` | None | `arn:aws:apigateway:us-east-1::/apis` and `arn:aws:apigateway:us-east-1::/apis/*`. |
+| HTTP API, integration, route, stage, `$default` stage settings | CI through Terraform | `WriteHttpApi` | None | `apigateway:POST`, `apigateway:PUT`, `apigateway:PATCH` | Same two paths. |
+| HTTP API tags | CI through Terraform | `TagHttpApi` | `apigateway:GET` | `apigateway:POST`, `apigateway:PUT` | `arn:aws:apigateway:us-east-1::/tags/*`. `PATCH` on the tagged resource is in `WriteHttpApi`. |
+| Domain (ACM certificate, Route 53 zone, API Gateway domain name and API mapping) | Specified in LAB-37 | | | | Not part of this matrix. |
+
+The HTTP API permissions use HTTP verbs over path ARNs, not Lambda-style action names: `GET` reads, `POST` creates, `PUT` and `PATCH` update, `DELETE` removes. Without `apigateway:DELETE`, Terraform can create and update the HTTP API, but it cannot delete it, and it cannot remove a tag from an API Gateway resource, because the documented mapping of `UntagResource` is `apigateway:DELETE` together with `apigateway:PATCH`. Removing a tag from an HTTP API resource appears in the plan as an in-place `update`, so the deletion guard does not block it and the apply would fail with `AccessDenied`. The maintainer removes that tag in the console before the apply. `apigateway:DELETE` is not granted, not even limited to `/tags/*`. Removing a tag from the Lambda function or the log group is an in-place change, so `lambda:UntagResource` and `logs:UntagResource` are included. Removing the retention of the log group is the same case as the API Gateway tag: an in-place update that fails with `AccessDenied`, because the CI role has no `logs:DeleteRetentionPolicy`.
+
+Before the first apply, LAB-33 checks in the pinned provider code the read actions that create and update use (for example the waiters after create), and adds any that are missing in the same pull request. Only for the refresh, a read action discovered by an `AccessDenied` is added by the pull request that finds it, with the new action and its justification, never as a wildcard. LAB-33 verifies the whole matrix in practice with the first plan and apply.
+
+#### Condition-key support per action
+
+Source: [Service Authorization Reference](https://docs.aws.amazon.com/service-authorization/latest/reference/reference.html) pages for [API Gateway V2](https://docs.aws.amazon.com/service-authorization/latest/reference/list_apigatewayv2.html) (service prefix `apigateway`), [Lambda](https://docs.aws.amazon.com/service-authorization/latest/reference/list_lambda.html), [CloudWatch Logs](https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazoncloudwatchlogs.html) and [IAM](https://docs.aws.amazon.com/service-authorization/latest/reference/list_iam.html), read on 2026-12-03. A condition key that an action does not support restricts nothing and can deny the call, so this table records only what the pages state.
+
+| Service and action | Resource type | `aws:ResourceTag` | `aws:RequestTag` and `aws:TagKeys` | Other keys that apply | Decision |
+|---|---|---|---|---|---|
+| `apigateway:GET` | Api, Apis, Stage, Stages, Route, Routes, Integration, Integrations, Deployment, Deployments | Listed on every one | Not listed | Request keys such as `ApiName` and `DisableExecuteApiEndpoint` on Api and Apis | Path scope only. See below. |
+| `apigateway:POST` (CreateApi, CreateStage, CreateRoute, CreateIntegration, CreateDeployment, TagResource) | Apis, Stages, Routes, Integrations, Deployments | Listed | Listed | Request keys such as `ApiName`, `StageName`, `RouteAuthorizationType` | Path scope only. |
+| `apigateway:PATCH` (UpdateApi, UpdateStage, UpdateRoute, UpdateIntegration, TagResource, UntagResource) | Api, Stage, Route, Integration, Deployment | Listed | Listed | As above | Path scope only. |
+| `apigateway:PUT` (CreateStage, TagResource) | The page lists Api, Apis and IntegrationResponse | Listed on those types | Listed on those types | As above | Path scope only. The page does not list a Stage or tags resource type for `PUT`, although the operation table maps `CreateStage` and `TagResource` to `PUT`; the support for those calls is **unclear**. |
+| `apigateway:DELETE` | Many types | Listed | Listed | | Not granted. |
+| API Gateway tag paths `/tags/*` | The reference defines no tag resource type. The [API Gateway developer guide](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-tagging-iam-policy.html) documents `arn:aws:apigateway:*::/tags/*` | Not stated | Not stated | | Path scope only. |
+| `lambda:CreateFunction` | function | Listed | Listed | `lambda:CodeSigningConfigArn`, `lambda:Layer`, `lambda:SecurityGroupIds`, `lambda:SubnetIds`, `lambda:VpcIds` | Exact function ARN. No tag condition needed. |
+| `lambda:UpdateFunctionCode`, `lambda:UpdateFunctionConfiguration` | function | Listed | Not listed | `lambda:Layer`, VPC keys on `UpdateFunctionConfiguration` | Exact function ARN. |
+| `lambda:GetFunction`, `GetFunctionConfiguration`, `GetFunctionCodeSigningConfig`, `ListVersionsByFunction`, `GetPolicy`, `ListTags` | function | Listed | Not listed | None | Exact function ARN. |
+| `lambda:TagResource` | function and other types | Listed | Listed | None | Exact function ARN. |
+| `lambda:UntagResource` | function and other types | Listed | `aws:TagKeys` listed; `aws:RequestTag` not listed | None | Exact function ARN. |
+| `lambda:AddPermission` | function | Listed | Not listed | `lambda:Principal`, `lambda:FunctionUrlAuthType` | Exact function ARN plus `lambda:Principal`. No key exists for the source ARN. |
+| `lambda:RemovePermission`, `lambda:DeleteFunction` | function | Listed | Not listed | | Not granted. |
+| `logs:CreateLogGroup` | log-group | Listed | Listed | None | Exact log group ARN. |
+| `logs:PutRetentionPolicy`, `logs:ListTagsForResource` | log-group (among other types) | Listed | Not listed | None | Exact log group ARN. |
+| `logs:TagResource`, `logs:UntagResource` | log-group (among other types) | Listed | `TagResource`: both listed. `UntagResource`: `aws:TagKeys` only | None | Exact log group ARN. |
+| `logs:DescribeLogGroups` | **None defined** | Not applicable | Not applicable | None | `Resource: "*"`. |
+| `logs:CreateLogStream`, `logs:PutLogEvents` | log-stream | Listed | Not listed | None | Log group ARN with `:*`, in the execution role. |
+| `iam:GetRole`, `GetRolePolicy`, `ListRolePolicies`, `ListAttachedRolePolicies`, `ListRoleTags` | role | Listed, with `iam:ResourceTag` on the same actions | Not listed | `iam:PermissionsBoundary` and `iam:RoleTemplateARN` on `GetRole` | Exact role ARN. |
+| `iam:PassRole` | role | Listed, with `iam:ResourceTag` | Not listed | `iam:PassedToService`, `iam:AssociatedResourceArn` | Exact role ARN plus `iam:PassedToService`. |
+
+For API Gateway, no statement uses a tag condition, for these reasons:
+
+- A `POST` that creates an HTTP API, stage, route or integration has no resource ID before it succeeds, so an ARN with an ID cannot name it in advance.
+- The pages list `aws:ResourceTag` on the child types (stage, route, integration), but do not say that a child inherits the tags of its API. A condition that relies on inheritance could deny every call, so the contract does not depend on it.
+- The tag paths and the `PUT` rows are unclear, as shown above.
+- The scope is therefore the paths `/apis`, `/apis/*` and `/tags/*` in `us-east-1`. The residual effect is that the CI role can write any HTTP or WebSocket API (API Gateway v2) of the account in that Region. In `certlab-stage` the stage API is the only one, and tag conditions can be added later if another one appears and LAB-33 proves them in practice.
+
+#### Wildcard and path-scope justification
+
+| Scope | Why |
+|---|---|
+| `Resource: "*"` for `sts:GetCallerIdentity` (existing) | The action has no resource-level permission. |
+| `Resource: "*"` for `logs:DescribeLogGroups` | The CloudWatch Logs page defines no resource type for this action, so it cannot be scoped by ARN. It only lists log group metadata, and the statement grants no other action. |
+| `/apis`, `/apis/*` and `/tags/*` for `apigateway:` verbs | HTTP API IDs are generated by AWS, so exact ARNs are unknown before the first apply. Tag conditions are not usable (see above). The paths cover HTTP and WebSocket APIs (API Gateway v2) only: domain names (`/domainnames/*`), REST APIs (`/restapis/*`) and VPC links are outside them. |
+| `...:log-group:/aws/lambda/stage-certlab-api:*` for the execution role | The `:*` suffix is required to cover the log streams, whose names Lambda generates per execution environment. |
+| `acm:RequestCertificate` and `route53:CreateHostedZone` | Not used in 1.3 by this matrix. If the domain issue needs them with `Resource: "*"`, LAB-37 justifies each one. |
+
+Production gets its own role and its own matrix in phase 3.
 
 ## Private values in GitHub
 
@@ -230,10 +313,4 @@ The next `Stage Terraform` apply then drops them from the state and leaves them 
 
 ## Phase 1.3 deploy contract
 
-The `Stage Terraform` workflow is the start of the stage pipeline. Phase 1.3 extends it under these rules:
-
-- **Pull requests** run only the checks in [ci.md](ci.md), including `scripts/validate-terraform.sh`, with no AWS credentials and no `environment: stage`.
-- **After a merge to `main`** one workflow, in the `stage` environment, runs in order: build, OIDC role assumption, `terraform plan -out=tfplan`, `terraform apply tfplan` (the same saved plan, never a fresh apply), then a smoke test of the deployed stage.
-- **Mutual exclusion.** Every workflow that writes stage state uses the concurrency group `stage-terraform` with `cancel-in-progress: false`, so applies never overlap and none is cancelled midway. The native S3 lock file is the second barrier.
-- The plan file stays on the runner. It is never uploaded as an artifact, because it can hold sensitive values.
-- Destroying resources, importing manual resources and widening the CI role follow their own issue, with the plan reviewed first.
+Phase 1.3 extends `Stage Terraform` without changing the identity rules: pull requests never receive AWS credentials and never declare `environment: stage`, the `stage` environment runs only from `main`, and the CI role cannot change its own trust or policy. The full contract (artifact, deletion guard, first deploy sequence, rollback, HTTP contract) is in [stage-api-deploy.md](stage-api-deploy.md), and the IAM matrix is in [Phase 1.3 permission matrix](#phase-13-permission-matrix).

@@ -1,0 +1,178 @@
+# Stage API deploy contract (phase 1.3)
+
+This is the single source of the contract for the first deployment of the API to stage: how it is built, provisioned, operated and recovered, and who does what. It records the decisions of the maintainer of 2026-12-03 (LAB-30), including three taken on the issue itself: the reviewed versus applied plan, the first apply without the automatic deletion guard, and the `"forget"` rule. It is documentation only: the Terraform code, the build script, the workflows and the API belong to the issues listed in [Issue map](#issue-map).
+
+Related pages: the CI identity, its trust policy and the IAM permission matrix are in [github-oidc-runbook.md](github-oidc-runbook.md#expanding-the-permissions); the pull request checks are in [ci.md](ci.md); naming, tags and private identifiers are in [stage-bootstrap.md](stage-bootstrap.md); the decisions behind this page are [ADR-0003](adr/0003-backend-typescript-hono.md) and [ADR-0006](adr/0006-infrastructure-aws-terraform.md).
+
+The repository is public. This page uses placeholders such as `<account-id>` and `<domain>`. Never replace them in the repository, in an issue or in a pull request.
+
+## Summary of decisions
+
+| Topic | Decision |
+|---|---|
+| Runtime | AWS Lambda managed runtime `nodejs26.x`, architecture `arm64`. |
+| Build target and development | esbuild target `node26`; Node.js 26 for development (`.nvmrc`). |
+| Artifact | One ESM bundle and a deterministic zip, referenced by Terraform with `filename` and `source_code_hash`. No `archive` provider, artifact bucket or `update-function-code`. |
+| Rollback | `git revert` on `main`, then the pipeline deploys again. No published versions or aliases in 1.3. |
+| Execution role | `stage-certlab-api`, created by the maintainer in the console, adopted by Terraform with `import`. CI only reads it and passes it. |
+| Deletion | The CI role has no delete action. From LAB-34 on, a plan with `delete` is blocked before any apply, also on manual dispatch. The first deploy, in LAB-33, is the accepted exception: the maintainer checks `0 to destroy`. |
+| Logs | Log group `/aws/lambda/stage-certlab-api` created by Terraform before the function, 7-day retention. Lambda log format `Text`, with pino writing JSON to stdout. |
+| Throttling | Rate 5 requests/s and burst 10 on the `$default` stage. No reserved concurrency. |
+| Routes | Only `GET /health`. No catch-all `$default` route. |
+| Domain | Own domain, chosen and bought in LAB-36, wired by LAB-37 as `api.stage.<domain>`. |
+| Alarms | CloudWatch error alarms move to phase 1.4. |
+
+## Runtime, architecture and build target
+
+- **Lambda runtime:** `nodejs26.x` (Amazon Linux 2023), architecture `arm64`.
+- **Build target:** esbuild `node26`.
+- **Development:** Node.js 26, pinned by `.nvmrc`; `engines` in the root `package.json` requires `>=26`.
+
+Official references, read on 2026-12-03:
+
+- [Lambda runtimes](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html) lists Node.js 26 as `nodejs26.x` on Amazon Linux 2023 with a deprecation date of Apr 30, 2029 (block function create Jun 1, 2029; block function update Jul 1, 2029). The same page states that all supported Lambda runtimes support both `x86_64` and `arm64`.
+- [Building Lambda functions with Node.js](https://docs.aws.amazon.com/lambda/latest/dg/lambda-nodejs.html) lists the same row for `nodejs26.x`.
+- The first page also lists "Node.js 26 - November 2026" under upcoming runtime launches, which contradicts the supported table on the same page. The two statements were not reconciled. Acceptance of `nodejs26.x` by the stage account was **not verified**.
+
+LAB-33 verifies this in practice: Terraform must accept `nodejs26.x` (the pinned AWS provider validates the value), and the first apply in `us-east-1` must create the function with it. Two cases are decided:
+
+- **The Terraform AWS provider rejects `nodejs26.x`.** LAB-33 updates the provider, updates the lock file for the CI and development platforms, and repeats `terraform validate` and `terraform plan`. There is no runtime fallback in this case.
+- **Only if the AWS Lambda service rejects `nodejs26.x` when it creates the function in `us-east-1`**, LAB-33 uses `nodejs24.x` (Amazon Linux 2023, deprecation Apr 30, 2028) with build target `node24`. Development stays on Node.js 26 and uses only APIs that Node.js 24 also provides. The divergence is recorded in `docs/design.md`, and this page is updated in the same pull request.
+
+## Artifact, change detection and rollback
+
+**Build.** A script of the API workspace bundles the Lambda entry point into one ESM file with esbuild and writes a zip. The zip is deterministic: the entries are sorted, and timestamps, permissions and ownership are fixed. The script runs in the same workflow run as the plan, before it, on the runner. LAB-33 adds the build step to the manual `Stage Terraform` dispatch, before the plan, so the first deploy has the artifact. LAB-34 carries that same step to the automatic deploy. The zip is a build output, never committed and never uploaded as an artifact. The build uses the locked dependencies (`pnpm install --frozen-lockfile`), so the esbuild version is pinned by the lock file. The script must prove reproducibility: building the same commit twice produces the same zip hash.
+
+**Terraform.** The function resource references the zip with `filename` and `source_code_hash = filebase64sha256(...)`. There is no `archive` provider, no S3 bucket for artifacts and no `aws lambda update-function-code` call in CI. `terraform init` keeps `-lockfile=readonly` and this contract adds no provider.
+
+**Change detection.** A code change changes the bundle, so its hash changes and the plan shows an in-place update of the function. Two consecutive plans without a code change show no diff for the function. `scripts/validate-terraform.sh` must keep passing in a pull request, where no zip exists. Risk to verify: `terraform validate` may evaluate `filebase64sha256("<literal path>")` and fail when the file is missing (not confirmed here). LAB-33 chooses a mechanism that does not break validation, for example taking the hash from a variable or generating the zip before the validate, and proves it by running the script on a clean checkout.
+
+**One writer.** Terraform is the only writer of the function code. Because CI never updates the code outside Terraform, the console, Terraform and CI cannot drift on the code.
+
+**Provision, update, recover.**
+
+- Provision: the first apply creates the function from the zip built in that run.
+- Update: merge to `main`; the pipeline builds, plans and applies the same saved plan.
+- Recover the previous version: `git revert` on `main`, then the pipeline builds the previous source and applies the in-place update. The reproducible build makes the hash return to the previous value when the toolchain is unchanged. Published versions and aliases are outside 1.3, so there is no instant switch back. The recovery time is therefore not instant: it includes the pull request with the revert, its checks and the Code Owner approval from the second account before the merge to `main`, followed by the pipeline run. This is an accepted consequence of having no versions and aliases in 1.3.
+- Limit: this only works for in-place changes. See [Failure, drift and rollback limits](#failure-drift-and-rollback-limits).
+
+## Execution role and bootstrap
+
+The Lambda execution role is a console-created resource that Terraform adopts, following the same pattern as the OIDC federation in [github-oidc-runbook.md](github-oidc-runbook.md#console-creation-administrator-once).
+
+- The maintainer creates `stage-certlab-api` in the console, as `admin` on `certlab-stage`, with the exact values of the Terraform code: name `stage-certlab-api`, path `/`, trusted service `lambda.amazonaws.com`, a description stated by the code, the four standard tags (`project`, `environment`, `managed-by`, `owner`) from [stage-bootstrap.md](stage-bootstrap.md#naming-and-tags) with `managed-by = terraform`, exactly as for the federation, because Terraform adopts the role and its `default_tags` apply that value (a different value would show as a tag update in step 4 that the CI role cannot apply), and one inline policy named `stage-certlab-api`, no managed policy. The description and the four tags belong to the role only: an inline policy has neither.
+- The inline policy allows only `logs:CreateLogStream` and `logs:PutLogEvents` on the log group of the function (see the [matrix](github-oidc-runbook.md#phase-13-permission-matrix)). It has no `logs:CreateLogGroup`, so Lambda cannot create a log group without retention.
+- Terraform declares the role and its inline policy and adopts them with `import` blocks, so the first plan shows two imports: the role (`stage-certlab-api`) and the inline policy (import ID `stage-certlab-api:stage-certlab-api`).
+- CI receives read access to that role and `iam:PassRole` on its exact ARN, with `iam:PassedToService = lambda.amazonaws.com`. CI does not create IAM roles, and every change to the execution policy goes first through the console, exactly like the CI role itself.
+- The maintainer also applies the widened CI inline policy in the console, because the CI role cannot change its own policy. The order, as for every widening, is: pull request reviewed, console, then CI apply.
+
+## Deletion guard
+
+- The CI role has no delete action for any resource of this contract, including sub-resources such as the Lambda invoke permission and the log group. The only delete action it keeps is `s3:DeleteObject` on the native lock file of the state, which Terraform needs to release the lock.
+- Mechanism: after `terraform plan -out=tfplan`, the workflow runs `terraform show -json tfplan` and fails if any `resource_changes[].change.actions` contains `"delete"`. This covers `["delete"]`, `["delete","create"]` and `["create","delete"]`, so replacements are blocked too.
+- The guard runs before `terraform apply`, on the push to `main` and on manual dispatch.
+- `"forget"` (a `removed` block with `destroy = false`, as in the [rollback and removal](github-oidc-runbook.md#rollback-and-removal) procedure) is accepted only on manual dispatch with a reviewed plan.
+- LAB-34 implements the guard and documents the flow in which the maintainer deletes the resource in the console and the next plan creates it again. The guard applies from LAB-34 on. The first deploy, in LAB-33, is an exception accepted by the maintainer on 2026-12-03: it has no automatic guard, and relies on the maintainer reading `0 to destroy` in the plan and on the CI role having no delete action (see [First deploy sequence](#first-deploy-sequence)).
+
+## Logs, throttling and routes
+
+- **Log group.** Terraform creates `/aws/lambda/stage-certlab-api` before the function (`depends_on`), with 7-day retention and the standard tags. Without `logs:CreateLogGroup` on the execution role, the function cannot create an unmanaged group without retention.
+- **Log format.** The Lambda logging format is `Text`. The application uses pino and writes JSON lines to stdout, so each line is one JSON object with the request ID (LAB-32).
+- **Throttling.** The `$default` stage of the HTTP API uses a rate of 5 requests/s and a burst of 10. The Lambda has no reserved concurrency.
+- **Routes.** Stage exposes only `GET /health`. There is no catch-all `$default` route, so any other path receives the API Gateway 404 without invoking the Lambda. The application 404 envelope exists only in the application and is covered by local tests (LAB-31). LAB-35 keeps the two sources of 404 distinct in its evidence.
+
+## Stage URL before and after the domain
+
+- **Single source.** Every use of the URL in CI, including the smoke test, starts from `terraform output -raw api_url`.
+- **Before the domain.** `api_url` is the default `execute-api` URL. The output is sensitive, the workflow masks the value with `add-mask` before using it, and it never goes to the job summary. Evidence in issues and pull requests records only the status code and the date. The account ID and the state bucket name stay out of logs and evidence as well.
+- **After the domain.** LAB-37 changes the output to point to `api.stage.<domain>`, and the API sets `disable_execute_api_endpoint` so the default endpoint stops answering. From then on the smoke test uses the domain.
+
+## Domain sequence
+
+Cookies in phase 1.4 need the API and the future web UI of stage to share the same site over HTTPS, so the domain is part of 1.3.
+
+1. **LAB-36** (parallel to LAB-33): the maintainer chooses and buys the domain and records the chosen name.
+2. **LAB-33**: first deploy of the API with the `execute-api` URL.
+3. **LAB-37**: with LAB-33 and LAB-36 both done, wires `api.stage.<domain>` to the API. The IAM permissions for the domain (ACM, Route 53, API Gateway domain name and API mapping) are specified and justified in LAB-37, not here. This page and the matrix only point to it.
+4. **LAB-35**: the phase wrap-up runs after LAB-37.
+
+## Technical defaults and cost
+
+- Lambda with 256 MB of memory and a 10 s timeout.
+- HTTP API with payload format 2.0 and the `$default` stage with `auto_deploy`.
+- The Lambda invoke permission is limited to the route `GET /health` through the `source_arn` of the permission.
+- No NAT Gateway, ALB, VPC, reserved or provisioned concurrency.
+- **Cost.** The API in stage is expected to cost close to USD 0 at the expected volume. The domain adds the annual registration and USD 0.50 per month for the Route 53 hosted zone; the non-exportable public ACM certificate and the custom domain of the HTTP API have no charge of their own. [ADR-0006](adr/0006-infrastructure-aws-terraform.md) requires each pull request that adds a paid resource to include its monthly estimate, so each implementing pull request carries its own estimate.
+- Every `Resource: "*"` in an IAM statement is justified in the pull request that adds it. The ones of this contract are in the [matrix](github-oidc-runbook.md#phase-13-permission-matrix).
+
+## First deploy sequence
+
+The maintainer runs these steps in order, after the pull request of LAB-33 is merged. The workflow is `Stage Terraform`, by dispatch from `main`.
+
+1. **Merge** the pull request of LAB-33 (Terraform for the function, log group, HTTP API and permissions, the build script, the build step in the manual `Stage Terraform` workflow and the widened CI policy in code).
+2. **Create the execution role in the console** with the exact values of the code: name, path `/`, description, trust policy and the four tags on the role (with `managed-by = terraform`), and the inline policy `stage-certlab-api` (which has no description or tags).
+3. **Apply the widened CI inline policy in the console**, the same document as in the merged code.
+4. **Dispatch without apply** and review the plan. Expected: two imports (the execution role and its inline policy); only creations for the log group, the function, the HTTP API, the integration, the route, the stage and the Lambda permission; no change to the federation resources; `0 to destroy`. Anything else means the console and the code differ: do not apply. Also read every `update` in the plan: removing a tag from an API Gateway resource appears as an in-place update, not as a delete (see [Failure, drift and rollback limits](#failure-drift-and-rollback-limits)).
+5. **Dispatch with apply.** The apply uses the plan generated by that same run, never a plan from a previous run.
+6. **Check `GET /health`** (the smoke test reads the URL from the output; see [Stage URL](#stage-url-before-and-after-the-domain)).
+7. **Dispatch without apply again.** Expected: no changes and no imports. Record in the issue only the date, the run status and that the plan matched.
+
+**Reviewed plan versus applied plan.** Decided by the maintainer on 2026-12-03, with no change to the pipeline and no approval pause. A single dispatch plans and applies in one job, so there is no pause between them. The maintainer therefore does not review the plan of the apply run before it applies. The contract is:
+
+- the maintainer reviews the plan of step 4 in full;
+- between steps 4 and 5, nothing is merged to `main`, so the apply run builds the same commit and the same artifact;
+- after step 5, the maintainer checks that the plan printed by the apply run matches the one reviewed in step 4 (same commit, same list of resources and actions, still `0 to destroy`);
+- the plan of step 7 with no changes proves the state converged.
+
+The residual risk is a divergence between the two plans that is only noticed after the apply. It is bounded by the facts that the CI role has no delete action, so a destroy cannot execute, and that the environment runs only from `main`. This matches the rule already recorded in the runbook: the apply plan must match the one reviewed.
+
+After the first deploy, a push to `main` runs the pipeline in [Rules preserved](#rules-preserved-from-the-existing-pipeline) with the guard of LAB-34 instead of a manual review.
+
+## Failure, drift and rollback limits
+
+- **Failure in the middle of an apply.** A resource that Terraform created but could not finish is left `tainted` in the state, and the next plan proposes a replacement. The deletion guard blocks it and the CI role could not execute it. The way out is that the maintainer deletes the resource in the console, and also each dependent resource that the plan replaces with it, such as the `aws_lambda_permission` whose `source_arn` contains the HTTP API `execution_arn`. The next plan creates them again.
+- **Revert of a change that forces replacement.** The same applies to a `git revert` that would make Terraform replace a resource: the guard blocks it. Rollback by `git revert` works only for in-place changes (code, memory, timeout, throttling, tags). For a change that forces replacement, delete in the console first, together with each dependent resource that the plan also replaces, and plan again.
+- **Removing a setting that needs a delete action.** The CI role has no `logs:DeleteRetentionPolicy`, so removing the retention of the log group would be an in-place update that fails with `AccessDenied`, the same case as the tag below. The guard does not catch it either.
+- **Tag removal on API Gateway.** Removing a tag from an API Gateway resource appears in the plan as an in-place update (`["update"]`), not as a delete, so the deletion guard does not catch it. The apply would fail with `AccessDenied`, because the CI role has no `apigateway:DELETE`, and that permission is not granted, not even limited to `/tags/*`. When a plan removes a tag from an API Gateway resource, the maintainer removes that tag in the console before the apply, and the next plan shows no change for it. From LAB-34 on, the automatic apply does not pause, so the tag must be removed in the console before the merge of the pull request that removes it from the code. Between the console removal and that merge, no other merge enters `main`, because the code still declares the tag and an unrelated pipeline run would plan it as an update and add it back. A plan that puts the tag back is the same situation, not drift: remove the tag in the console again before the apply. The drift rule below does not cover API Gateway tags.
+- **Drift.** A plan that proposes an update to the federation resources or to the execution role means the console and the code differ. Do not apply it. Fix one of them and plan again. The CI role has no permission to correct them.
+- **State lock.** A run that dies leaves the native lock file; the concurrency group and the S3 lock prevent overlap, and a stuck lock is handled as described in the Recovery section of [infra/README.md](../infra/README.md#recovery).
+
+## HTTP contract
+
+The contract for the HTTP behaviour of 1.3 is delivered by LAB-31 and LAB-32. This page records what stage must respect.
+
+- **LAB-31** delivers `GET /health` with English documentation, shared Zod schemas, an OpenAPI document generated from the route, a local Swagger UI, the application 404 envelope and the contract tests. The stage exposure stays limited to `GET /health` (see [routes](#logs-throttling-and-routes)). The 404 of any other path in stage comes from API Gateway, not from the application.
+- `GET /health` is the liveness check and sits outside the `/v1` business routes of [design.md §4.4](design.md#44-api-style). LAB-31 defines it.
+- **LAB-32** delivers request correlation with pino logs and the sanitized 500 response.
+- **Error envelope.** Application-generated errors follow [design.md §4.4](design.md#44-api-style): `{ error: { code, message, details? } }`.
+- **Language.** The client negotiates `en` or `pt-BR` with `Accept-Language` ([RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#name-accept-language)). The response states the delivered language in `Content-Language`. The fallback is `en`.
+- **Fields.** `code` is stable and language independent. `message` is localized. A client branches on `code`, never on `message`.
+- **Evidence.** LAB-35 verifies the evidence of these items before it closes 1.3.
+
+## Alarms deferred to phase 1.4
+
+CloudWatch error alarms are not part of 1.3. Phase 1.4 (Authentication) delivers them with an SNS topic, a private destination, manual confirmation of the subscription and the CloudWatch and SNS permissions on the CI role. Observability in 1.3 is the pino logs with request ID and the 7-day retention in CloudWatch Logs. Throttling stays in 1.3. LAB-35 records the deferral in its wrap-up and aligns `docs/design.md` §10 ("uncaught errors alarmed") to this scope; this issue does not change `design.md` or the roadmap.
+
+## Rules preserved from the existing pipeline
+
+These rules were already recorded in the OIDC runbook and remain in force for the phase 1.3 pipeline.
+
+- **Pull requests** run only the checks in [ci.md](ci.md), including `scripts/validate-terraform.sh`, with no AWS credentials and no `environment: stage`.
+- **After a merge to `main`** one workflow, in the `stage` environment, runs in order: build, OIDC role assumption, `terraform plan -out=tfplan`, the deletion guard, `terraform apply tfplan` (the same saved plan, never a fresh apply), then a smoke test of the deployed stage.
+- **Mutual exclusion.** Every workflow that writes stage state uses the concurrency group `stage-terraform` with `cancel-in-progress: false`, so applies never overlap and none is cancelled midway. The native S3 lock file is the second barrier.
+- **Plan retention.** The plan file stays on the runner. It is never uploaded as an artifact, because it can hold sensitive values.
+- **Identity.** The role is assumed only by a job with `environment: stage` on `main`, and the CI role cannot change its own trust or permissions.
+- Importing other manual resources and widening the CI role follow their own issue, with the plan reviewed first.
+
+## Issue map
+
+| Issue | Contribution |
+|---|---|
+| LAB-30 | This contract and the permission matrix (documentation only). |
+| LAB-31 | `GET /health`, the 404 envelope, Zod schemas, OpenAPI, Swagger UI and contract tests. |
+| LAB-32 | Request correlation with pino, sanitized 500. |
+| LAB-33 | Lambda, HTTP API and permissions in Terraform, the build step in the manual `Stage Terraform` dispatch, first apply, verification of `nodejs26.x` and its fallback. |
+| LAB-34 | Deploy by GitHub Actions on push to `main` (build, OIDC, saved plan, apply, smoke), including the deletion guard. |
+| LAB-36 | Choose and buy the domain. |
+| LAB-37 | Wire `api.stage.<domain>`, the domain IAM permissions, `disable_execute_api_endpoint`. |
+| LAB-35 | Phase wrap-up: evidence, alarms deferral, alignment of `docs/design.md`. |
