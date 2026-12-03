@@ -242,26 +242,30 @@ aws logs describe-log-groups --log-group-name-prefix /aws/lambda/stage-certlab-a
   --query 'logGroups[].{name:logGroupName,retentionDays:retentionInDays}'
 ```
 
-The API Gateway 404 without a Lambda invocation. Lambda logs can take several minutes to be delivered (AWS documents 5 to 10), so a zero count right after the call proves nothing. The procedure calls the unknown path first, then a control call to `/health` a few seconds later, **waits until the control invocation shows up in the log**, and only then counts the `REPORT` lines of the unknown-path interval, which must be `0`. If the control never shows up within 10 minutes, the result is **inconclusive**: do not accept it, and repeat or use the `Invocations` metric. Lambda writes `START`, `END` and `REPORT` lines for every invocation:
+The API Gateway 404 without a Lambda invocation. Two things make a log check unreliable, and the procedure handles both. First, Lambda logs can take 5 to 10 minutes to be delivered, and the log of one execution environment can arrive before the log of another, so a control that has arrived does not prove that an earlier call has been delivered: the procedure waits the full 10 minutes after the control before it counts. Second, other traffic would add invocations: the procedure uses a unique `X-Request-ID` marker (the API keeps a valid incoming one, and the pino logs of LAB-32 carry it), so each call is identified by its own marker, and it also assumes that stage has no other traffic during the check. If either assumption fails, or the control marker never shows up, the result is **inconclusive**: repeat it or use the `Invocations` metric.
 
 ```sh
 LOG_GROUP=/aws/lambda/stage-certlab-api
+MARK="probe-$(date +%s)"
 T1="$(($(date +%s) * 1000))"
-curl -s -w '\nunknown path: %{http_code}\n' "$API_URL/nope" 2>/dev/null    # body {"message":"Not Found"}, status 404
+curl -s -H "X-Request-ID: ${MARK}-nope" -w '\nunknown path: %{http_code}\n' "$API_URL/nope" 2>/dev/null    # body {"message":"Not Found"}, status 404
 sleep 10
 T2="$(($(date +%s) * 1000))"
-curl -s -o /dev/null -w 'control GET /health: %{http_code}\n' "$API_URL/health" 2>/dev/null
+curl -s -H "X-Request-ID: ${MARK}-ctl" -o /dev/null -w 'control GET /health: %{http_code}\n' "$API_URL/health" 2>/dev/null
 
-# Wait for the control invocation (up to 10 minutes).
+# Wait for the control marker, then the full delivery window.
 for i in $(seq 1 60); do
   seen="$(aws logs filter-log-events --log-group-name "$LOG_GROUP" --start-time "$T2" \
-    --filter-pattern '"REPORT"' --query 'length(events)' --output text)"
+    --filter-pattern "\"${MARK}-ctl\"" --query 'length(events)' --output text)"
   [ "$seen" -ge 1 ] && break
   sleep 10
 done
-echo "control invocations seen: $seen"                                  # must be 1 or more, otherwise inconclusive
+echo "control marker lines: $seen"                                      # must be 1 or more, otherwise inconclusive
+sleep 600
 
-# Only now: the unknown-path interval, which ends where the control call starts.
+# The unknown path left no line with its marker, and no invocation report in its interval.
+aws logs filter-log-events --log-group-name "$LOG_GROUP" --start-time "$T1" \
+  --filter-pattern "\"${MARK}-nope\"" --query 'length(events)'          # expect 0
 aws logs filter-log-events --log-group-name "$LOG_GROUP" --start-time "$T1" --end-time "$T2" \
   --filter-pattern '"REPORT"' --query 'length(events)'                  # expect 0
 ```
