@@ -41,7 +41,7 @@ LAB-33 verifies this in practice: Terraform must accept `nodejs26.x` (the pinned
 
 ## Artifact, change detection and rollback
 
-**Build.** A script of the API workspace bundles the Lambda entry point into one ESM file with esbuild and writes a zip. The zip is deterministic: the entries are sorted, and timestamps, permissions and ownership are fixed. The script runs in the same workflow run as the plan, before it, on the runner. The zip is a build output, never committed and never uploaded as an artifact. The build uses the locked dependencies (`pnpm install --frozen-lockfile`), so the esbuild version is pinned by the lock file. The script must prove reproducibility: building the same commit twice produces the same zip hash.
+**Build.** A script of the API workspace bundles the Lambda entry point into one ESM file with esbuild and writes a zip. The zip is deterministic: the entries are sorted, and timestamps, permissions and ownership are fixed. The script runs in the same workflow run as the plan, before it, on the runner. LAB-33 adds the build step to the manual `Stage Terraform` dispatch, before the plan, so the first deploy has the artifact. LAB-34 carries that same step to the automatic deploy. The zip is a build output, never committed and never uploaded as an artifact. The build uses the locked dependencies (`pnpm install --frozen-lockfile`), so the esbuild version is pinned by the lock file. The script must prove reproducibility: building the same commit twice produces the same zip hash.
 
 **Terraform.** The function resource references the zip with `filename` and `source_code_hash = filebase64sha256(...)`. There is no `archive` provider, no S3 bucket for artifacts and no `aws lambda update-function-code` call in CI. `terraform init` keeps `-lockfile=readonly` and this contract adds no provider.
 
@@ -109,7 +109,7 @@ Cookies in phase 1.4 need the API and the future web UI of stage to share the sa
 
 The maintainer runs these steps in order, after the pull request of LAB-33 is merged. The workflow is `Stage Terraform`, by dispatch from `main`.
 
-1. **Merge** the pull request of LAB-33 (Terraform for the function, log group, HTTP API and permissions, the build script and the widened CI policy in code).
+1. **Merge** the pull request of LAB-33 (Terraform for the function, log group, HTTP API and permissions, the build script, the build step in the manual `Stage Terraform` workflow and the widened CI policy in code).
 2. **Create the execution role in the console** with the exact values of the code: name, path `/`, description, trust policy and the four tags on the role (with `managed-by = terraform`), and the inline policy `stage-certlab-api` (which has no description or tags).
 3. **Apply the widened CI inline policy in the console**, the same document as in the merged code.
 4. **Dispatch without apply** and review the plan. Expected: two imports (the execution role and its inline policy); only creations for the log group, the function, the HTTP API, the integration, the route, the stage and the Lambda permission; no change to the federation resources; `0 to destroy`. Anything else means the console and the code differ: do not apply. Also read every `update` in the plan: removing a tag from an API Gateway resource appears as an in-place update, not as a delete (see [Failure, drift and rollback limits](#failure-drift-and-rollback-limits)).
@@ -130,10 +130,10 @@ After the first deploy, a push to `main` runs the pipeline in [Rules preserved](
 
 ## Failure, drift and rollback limits
 
-- **Failure in the middle of an apply.** A resource that Terraform created but could not finish is left `tainted` in the state, and the next plan proposes a replacement. The deletion guard blocks it and the CI role could not execute it. The way out is that the maintainer deletes the resource in the console, and the next plan creates it again.
-- **Revert of a change that forces replacement.** The same applies to a `git revert` that would make Terraform replace a resource: the guard blocks it. Rollback by `git revert` works only for in-place changes (code, memory, timeout, throttling, tags). For a change that forces replacement, delete in the console first and plan again.
+- **Failure in the middle of an apply.** A resource that Terraform created but could not finish is left `tainted` in the state, and the next plan proposes a replacement. The deletion guard blocks it and the CI role could not execute it. The way out is that the maintainer deletes the resource in the console, and also each dependent resource that the plan replaces with it, such as the `aws_lambda_permission` whose `source_arn` contains the HTTP API `execution_arn`. The next plan creates them again.
+- **Revert of a change that forces replacement.** The same applies to a `git revert` that would make Terraform replace a resource: the guard blocks it. Rollback by `git revert` works only for in-place changes (code, memory, timeout, throttling, tags). For a change that forces replacement, delete in the console first, together with each dependent resource that the plan also replaces, and plan again.
 - **Removing a setting that needs a delete action.** The CI role has no `logs:DeleteRetentionPolicy`, so removing the retention of the log group would be an in-place update that fails with `AccessDenied`, the same case as the tag below. The guard does not catch it either.
-- **Tag removal on API Gateway.** Removing a tag from an API Gateway resource appears in the plan as an in-place update (`["update"]`), not as a delete, so the deletion guard does not catch it. The apply would fail with `AccessDenied`, because the CI role has no `apigateway:DELETE`, and that permission is not granted, not even limited to `/tags/*`. When a plan removes a tag from an API Gateway resource, the maintainer removes that tag in the console before the apply, and the next plan shows no change for it.
+- **Tag removal on API Gateway.** Removing a tag from an API Gateway resource appears in the plan as an in-place update (`["update"]`), not as a delete, so the deletion guard does not catch it. The apply would fail with `AccessDenied`, because the CI role has no `apigateway:DELETE`, and that permission is not granted, not even limited to `/tags/*`. When a plan removes a tag from an API Gateway resource, the maintainer removes that tag in the console before the apply, and the next plan shows no change for it. From LAB-34 on, the automatic apply does not pause, so the tag must be removed in the console before the merge of the pull request that removes it from the code.
 - **Drift.** A plan that proposes an update to the federation resources or to the execution role means the console and the code differ. Do not apply it. Fix one of them and plan again. The CI role has no permission to correct them.
 - **State lock.** A run that dies leaves the native lock file; the concurrency group and the S3 lock prevent overlap, and a stuck lock is handled as described in the Recovery section of [infra/README.md](../infra/README.md#recovery).
 
@@ -171,8 +171,8 @@ These rules were already recorded in the OIDC runbook and remain in force for th
 | LAB-30 | This contract and the permission matrix (documentation only). |
 | LAB-31 | `GET /health`, the 404 envelope, Zod schemas, OpenAPI, Swagger UI and contract tests. |
 | LAB-32 | Request correlation with pino, sanitized 500. |
-| LAB-33 | Lambda, HTTP API and permissions in Terraform, first apply, verification of `nodejs26.x` and its fallback. |
-| LAB-34 | Deploy by GitHub Actions, including the deletion guard and the smoke test. |
+| LAB-33 | Lambda, HTTP API and permissions in Terraform, the build step in the manual `Stage Terraform` dispatch, first apply, verification of `nodejs26.x` and its fallback. |
+| LAB-34 | Deploy by GitHub Actions on push to `main` (build, OIDC, saved plan, apply, smoke), including the deletion guard. |
 | LAB-36 | Choose and buy the domain. |
 | LAB-37 | Wire `api.stage.<domain>`, the domain IAM permissions, `disable_execute_api_endpoint`. |
 | LAB-35 | Phase wrap-up: evidence, alarms deferral, alignment of `docs/design.md`. |
