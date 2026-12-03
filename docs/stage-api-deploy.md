@@ -160,7 +160,7 @@ Cookies in phase 1.4 need the API and the future web UI of stage to share the sa
 
 The maintainer runs these steps in order, after the pull request of LAB-33 is merged. The workflow is `Stage Terraform`, by dispatch from `main`.
 
-**Hold: do not dispatch until LAB-45 is merged and the OIDC smoke workflow plus a `Stage Terraform` dispatch without apply on that `main` show no change to the federation resources.** LAB-45 updates the OIDC subject of the CI role after the repository rename, and it blocks the first apply of this sequence.
+**Hold: do not dispatch with `apply` until LAB-45 is merged and the OIDC smoke workflow plus a `Stage Terraform` dispatch without apply on that `main` show no change to the federation resources.** Those two runs are the prerequisite check and are allowed; every other dispatch waits. LAB-45 updates the OIDC subject of the CI role after the repository rename, and it blocks the first apply of this sequence.
 
 1. **Merge** the pull request of LAB-33 (Terraform for the function, log group, HTTP API and permissions, the build script, the build step in the manual `Stage Terraform` workflow and the widened CI policy in code).
 2. **Create the execution role in the console** with the exact values of the code: name, path `/`, description, trust policy and the four tags on the role (with `managed-by = terraform`), and the inline policy `stage-certlab-api` (which has no description or tags).
