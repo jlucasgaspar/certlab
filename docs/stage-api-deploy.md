@@ -242,19 +242,28 @@ aws logs describe-log-groups --log-group-name-prefix /aws/lambda/stage-certlab-a
   --query 'logGroups[].{name:logGroupName,retentionDays:retentionInDays}'
 ```
 
-The API Gateway 404 without a Lambda invocation. First call only the unknown path and expect `0` log events, then call `/health` as a control and expect at least `1`: the control proves that the check can see an invocation. Lambda writes `START`, `END` and `REPORT` lines for every invocation, and log delivery can take some seconds:
+The API Gateway 404 without a Lambda invocation. Lambda logs can take several minutes to be delivered (AWS documents 5 to 10), so a zero count right after the call proves nothing. The procedure calls the unknown path first, then a control call to `/health` a few seconds later, **waits until the control invocation shows up in the log**, and only then counts the `REPORT` lines of the unknown-path interval, which must be `0`. If the control never shows up within 10 minutes, the result is **inconclusive**: do not accept it, and repeat or use the `Invocations` metric. Lambda writes `START`, `END` and `REPORT` lines for every invocation:
 
 ```sh
-START="$(($(date +%s) * 1000))"
+LOG_GROUP=/aws/lambda/stage-certlab-api
+T1="$(($(date +%s) * 1000))"
 curl -s -w '\nunknown path: %{http_code}\n' "$API_URL/nope" 2>/dev/null    # body {"message":"Not Found"}, status 404
-sleep 30
-aws logs filter-log-events --log-group-name /aws/lambda/stage-certlab-api --start-time "$START" \
-  --filter-pattern '"REPORT"' --query 'length(events)'          # expect 0
-
+sleep 10
+T2="$(($(date +%s) * 1000))"
 curl -s -o /dev/null -w 'control GET /health: %{http_code}\n' "$API_URL/health" 2>/dev/null
-sleep 30
-aws logs filter-log-events --log-group-name /aws/lambda/stage-certlab-api --start-time "$START" \
-  --filter-pattern '"REPORT"' --query 'length(events)'          # expect 1 or more
+
+# Wait for the control invocation (up to 10 minutes).
+for i in $(seq 1 60); do
+  seen="$(aws logs filter-log-events --log-group-name "$LOG_GROUP" --start-time "$T2" \
+    --filter-pattern '"REPORT"' --query 'length(events)' --output text)"
+  [ "$seen" -ge 1 ] && break
+  sleep 10
+done
+echo "control invocations seen: $seen"                                  # must be 1 or more, otherwise inconclusive
+
+# Only now: the unknown-path interval, which ends where the control call starts.
+aws logs filter-log-events --log-group-name "$LOG_GROUP" --start-time "$T1" --end-time "$T2" \
+  --filter-pattern '"REPORT"' --query 'length(events)'                  # expect 0
 ```
 
 `curl -S` (or `-sS`) prints the URL in its error messages, for example `Could not resolve host`, so these commands use `-s` and send curl's own errors to `/dev/null`. If a call returns nothing, check the status code with `-w` before anything else, and never paste a raw curl error.

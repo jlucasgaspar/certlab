@@ -16,8 +16,12 @@ fail() {
   exit 1
 }
 
+# None of the fixture ids may appear in the output, in any case.
 assert_no_id() {
-  if grep -Fq -- "$id" <<<"$1"; then fail "$2: the id is still in the output"; fi
+  local fixture
+  for fixture in "$id" zzz999yyy8; do
+    if grep -Fiq -- "$fixture" <<<"$1"; then fail "$2: an id is still in the output"; fi
+  done
 }
 
 # 1. A first apply that succeeds.
